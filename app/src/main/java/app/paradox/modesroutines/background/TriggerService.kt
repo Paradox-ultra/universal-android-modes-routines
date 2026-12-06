@@ -64,27 +64,38 @@ class TriggerService : Service() {
         if (status == BatteryManager.BATTERY_STATUS_FULL && !fullReported) { fullReported = true; emit(EventType.BATTERY_FULL) }
     }
 
-    private val wifiCallback: ConnectivityManager.NetworkCallback by lazy {
-        val cb = object : ConnectivityManager.NetworkCallback(
-            if (Build.VERSION.SDK_INT >= 31) FLAG_INCLUDE_LOCATION_INFO else 0,
-        ) {
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (wifiNetwork == network) return
-                wifiNetwork = network
-                val ssid = if (Build.VERSION.SDK_INT >= 31) WifiInfoReader.clean((caps.transportInfo as? WifiInfo)?.ssid)
-                else WifiInfoReader.currentSsid(this@TriggerService)
-                Graph.runtime.lastWifiSsid = ssid
-                emit(EventType.WIFI_CONNECTED, buildMap { ssid?.let { put("ssid", it) } })
-            }
+    private fun onWifiCapabilities(network: Network, caps: NetworkCapabilities) {
+        if (wifiNetwork == network) return
+        wifiNetwork = network
+        val ssid = if (Build.VERSION.SDK_INT >= 31) WifiInfoReader.clean((caps.transportInfo as? WifiInfo)?.ssid)
+        else WifiInfoReader.currentSsid(this)
+        Graph.runtime.lastWifiSsid = ssid
+        emit(EventType.WIFI_CONNECTED, buildMap { ssid?.let { put("ssid", it) } })
+    }
 
-            override fun onLost(network: Network) {
-                if (wifiNetwork != network) return
-                wifiNetwork = null
-                val ssid = Graph.runtime.lastWifiSsid
-                emit(EventType.WIFI_DISCONNECTED, buildMap { ssid?.let { put("ssid", it) } })
+    private fun onWifiLost(network: Network) {
+        if (wifiNetwork != network) return
+        wifiNetwork = null
+        val ssid = Graph.runtime.lastWifiSsid
+        emit(EventType.WIFI_DISCONNECTED, buildMap { ssid?.let { put("ssid", it) } })
+    }
+
+    /**
+     * NetworkCallback(int flags) only exists on Android 12+; calling it on Android 10/11 throws
+     * NoSuchMethodError, so the no-arg constructor is used there.
+     */
+    private val wifiCallback: ConnectivityManager.NetworkCallback by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = onWifiCapabilities(network, caps)
+                override fun onLost(network: Network) = onWifiLost(network)
+            }
+        } else {
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = onWifiCapabilities(network, caps)
+                override fun onLost(network: Network) = onWifiLost(network)
             }
         }
-        cb
     }
 
     private var registered = false

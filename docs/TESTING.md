@@ -1,5 +1,9 @@
 # Test report — v0.1.0-alpha (2026-12-06)
 
+## Lint
+
+`./gradlew lintDebug` — 0 errors (warnings: mostly UseKtx style hints).
+
 ## Unit tests (JVM) — 41 passed, 0 failed
 
 `./gradlew testDebugUnitTest`
@@ -34,6 +38,11 @@ Values below were read back from the system with `adb shell settings get …` / 
 1. **DND reported applied but was immediately turned off** when the ringer mode was changed afterwards (Android 15+ implicit DND rules). Fix: deterministic apply order (ringer before DND) + post-apply verification that reports settings the system reverted. Regression tests added.
 2. **Ringer stayed on vibrate after deactivation** because DND forced it silent and the restore logic treated that as a manual change. Fix: restore in reverse (LIFO) order. Regression test added.
 3. **Brightness restored as 199 instead of 200** (percentage rounding). Fix: restore baseline stored in raw device units. Regression test added.
+
+### Defect found by lint / CI
+
+4. **Listener service would crash on Android 10/11** (NetworkCallback(int) is API 31+, `NoSuchMethodError`). Fix: use the no-arg constructor below API 31. Re-verified the charger trigger on the Android 17 emulator afterwards; **Android 10/11 not run** (no API 29/30 system image installed).
+5. CI: `gradlew` was committed without the executable bit; fixed.
 
 ## Not tested
 
