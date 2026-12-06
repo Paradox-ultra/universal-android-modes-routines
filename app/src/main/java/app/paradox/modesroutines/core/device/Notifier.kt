@@ -76,7 +76,7 @@ object Notifier {
             Intent(ctx, ModeActionReceiver::class.java).setAction(ModeActionReceiver.ACTION_DEACTIVATE).putExtra("modeId", mode.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         post(ctx, ID_MODE_BASE + mode.id.toInt(), NotificationCompat.Builder(ctx, CH_MODES).setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("${mode.icon} ${mode.name} is on")
+            .setContentTitle("${mode.name} is on")
             .setContentText(mode.description.ifBlank { "Tap to manage modes" })
             .setOngoing(true).setSilent(true).setContentIntent(openApp(ctx, 2))
             .addAction(0, "Turn off", off).build())
