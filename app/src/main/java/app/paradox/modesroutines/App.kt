@@ -10,6 +10,10 @@ import app.paradox.modesroutines.core.automation.NameLookup
 import app.paradox.modesroutines.core.automation.RoutineEngine
 import app.paradox.modesroutines.core.automation.ModeStateManager
 import app.paradox.modesroutines.core.automation.TriggerEvent
+import app.paradox.modesroutines.core.automation.VariableStore
+import app.paradox.modesroutines.core.automation.HistoryStore
+import app.paradox.modesroutines.core.automation.ExecutionReport
+import app.paradox.modesroutines.core.automation.Redactor
 import app.paradox.modesroutines.core.database.AppDatabase
 import app.paradox.modesroutines.core.database.Repository
 import app.paradox.modesroutines.core.device.*
@@ -56,9 +60,27 @@ object Graph {
     val names by lazy { CachedNames(repo) }
     val performer by lazy { AndroidActionPerformer(app, settingsDevice, secrets) }
 
+    /** Plain variables in Room; secret variables Keystore-encrypted in [SecretStore]. */
+    val variables: VariableStore by lazy {
+        object : VariableStore {
+            override suspend fun get(name: String) = secrets.get(SecretStore.VAR_PREFIX + name) ?: repo.get(name)
+            override suspend fun set(name: String, value: String) = repo.set(name, value)
+            override suspend fun setSecret(name: String, value: String) {
+                secrets.put(SecretStore.VAR_PREFIX + name, value); repo.deleteVariable(name)
+            }
+        }
+    }
+
+    /** Every history entry is redacted before it is stored. */
+    val redactingHistory: HistoryStore by lazy {
+        object : HistoryStore {
+            override suspend fun record(report: ExecutionReport) = repo.record(Redactor.redact(report, secrets.allValues()))
+        }
+    }
+
     val engine by lazy {
         RoutineEngine(
-            store = repo, history = repo, vars = repo, performer = performer, modes = modeService,
+            store = repo, history = redactingHistory, vars = variables, performer = performer, modes = modeService,
             contextProvider = AndroidContextProvider(app, runtime, repo) { repo.variables.first().associate { it.name to it.value } },
             names = { names },
             runs = repo.runStore,

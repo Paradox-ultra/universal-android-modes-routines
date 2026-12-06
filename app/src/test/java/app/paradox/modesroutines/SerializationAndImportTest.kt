@@ -1,5 +1,6 @@
 package app.paradox.modesroutines
 
+import app.paradox.modesroutines.core.automation.describe
 import app.paradox.modesroutines.core.automation.flattenActions
 import app.paradox.modesroutines.core.common.*
 import app.paradox.modesroutines.feature.discover.ImportExport
@@ -44,6 +45,39 @@ class SerializationAndImportTest {
         assertFalse(r.routine.enabled)
         assertTrue(r.unresolvedModes.isEmpty())
         assertTrue(ImportExport.review(export, emptyList()).unresolvedModes.contains("Sleep"))
+    }
+
+    // ---------------------------------------------------------------- P0-05
+
+    @Test fun secretVariablesAreStrippedFromExports() {
+        val r = Routine(1, "r", actions = listOf(
+            SetVariableAction("token", "s3cr3t-value", secret = true),
+            BranchAction(ConditionGroup(), listOf(SetVariableAction("inner", "also-secret", secret = true))),
+            SetVariableAction("plain", "visible")))
+        val json = ImportExport.exportRoutine(r, emptyList())
+        assertFalse(json.contains("s3cr3t-value"))
+        assertFalse(json.contains("also-secret"))
+        assertTrue(json.contains("visible"))
+        val review = ImportExport.review(ImportExport.parseRoutine(json).getOrThrow(), emptyList())
+        assertTrue(review.warnings.any { "secret variables" in it })
+    }
+
+    @Test fun historyIsRedacted() {
+        val report = app.paradox.modesroutines.core.automation.ExecutionReport(
+            1, "r", "t", 0, 0, app.paradox.modesroutines.core.automation.ExecStatus.FAILED,
+            steps = listOf(app.paradox.modesroutines.core.automation.StepLog("HTTP POST", app.paradox.modesroutines.core.automation.StepStatus.FAILED,
+                "401 for Bearer abcd1234token", "check abcd1234token", at = 0)),
+            error = "HTTP POST: 401 for Bearer abcd1234token")
+        val red = app.paradox.modesroutines.core.automation.Redactor.redact(report, listOf("abcd1234token", "abc"))
+        val text = red.toString()
+        assertFalse(text.contains("abcd1234token"))
+        assertTrue(text.contains("••••"))
+        assertTrue(red.steps.single().message.contains("Bearer ••••"))
+    }
+
+    @Test fun describeNeverShowsSecretValue() {
+        val d = SetVariableAction("token", "hunter2xx", secret = true).describe()
+        assertFalse(d.contains("hunter2xx"))
     }
 
     @Test fun flattenIncludesNestedActions() {

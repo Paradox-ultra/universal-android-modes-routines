@@ -22,6 +22,8 @@ interface HistoryStore {
 interface VariableStore {
     suspend fun get(name: String): String?
     suspend fun set(name: String, value: String)
+    /** Stores a secret variable. Production stores encrypt it (Keystore); test fakes may keep it in memory. */
+    suspend fun setSecret(name: String, value: String) = set(name, value)
 }
 
 /** Executes device-facing actions (settings, intents, notifications, HTTP). Control flow stays in the engine. */
@@ -351,7 +353,10 @@ class RoutineEngine(
             is ActivateModeAction -> modeStep(a, st, modes.activate(a.modeId, reason, st.chainDepth + 1))
             is DeactivateModeAction -> modeStep(a, st, modes.deactivate(a.modeId, reason, st.chainDepth + 1))
             is ToggleModeAction -> modeStep(a, st, modes.toggle(a.modeId, reason, st.chainDepth + 1))
-            is SetVariableAction -> { vars.set(a.name, a.value); log(st, a, StepStatus.SUCCESS, "Stored") }
+            is SetVariableAction -> {
+                if (a.secret) vars.setSecret(a.name, a.value) else vars.set(a.name, a.value)
+                log(st, a, StepStatus.SUCCESS, if (a.secret) "Stored (encrypted)" else "Stored")
+            }
             is MathAction -> {
                 val cur = vars.get(a.name)?.toDoubleOrNull() ?: 0.0
                 if (a.op == MathOp.DIVIDE && a.operand == 0.0) {

@@ -27,7 +27,13 @@ class SecretStore(context: Context) {
         return gen.generateKey()
     }
 
-    fun names(): List<String> = prefs.all.keys.sorted()
+    /** Names of HTTP secrets (secret variables are listed separately). */
+    fun names(): List<String> = prefs.all.keys.filter { !it.startsWith(VAR_PREFIX) }.sorted()
+
+    fun secretVariableNames(): List<String> = prefs.all.keys.filter { it.startsWith(VAR_PREFIX) }.map { it.removePrefix(VAR_PREFIX) }.sorted()
+
+    /** Decrypted values, used only to mask them in history; never logged. */
+    fun allValues(): List<String> = prefs.all.keys.mapNotNull { get(it) }
 
     fun put(name: String, value: String) {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
@@ -54,6 +60,7 @@ class SecretStore(context: Context) {
 
     companion object {
         private const val ALIAS = "uamr_secret_key"
+        const val VAR_PREFIX = "var."
         val PLACEHOLDER = Regex("""\{\{secret:([A-Za-z0-9_.-]+)\}\}""")
     }
 }

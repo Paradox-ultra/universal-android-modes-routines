@@ -223,7 +223,12 @@ data class ToggleModeAction(val modeId: Long) : Action()
 data class WaitAction(val seconds: Int) : Action()
 
 @Serializable @SerialName("set_variable")
-data class SetVariableAction(val name: String, val value: String) : Action()
+data class SetVariableAction(
+    val name: String,
+    val value: String,
+    /** Secret values are Keystore-encrypted, masked in history and stripped from exports. */
+    val secret: Boolean = false,
+) : Action()
 
 @Serializable @SerialName("math")
 data class MathAction(val name: String, val op: MathOp, val operand: Double) : Action()

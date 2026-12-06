@@ -45,7 +45,7 @@ class ModeService(
         val steps = r.applied.map { StepLog(it, StepStatus.SUCCESS, "Applied", at = now) } +
             r.skipped.map { StepLog(it, StepStatus.SKIPPED, "Skipped", at = now) } +
             r.failures.map { StepLog(it.reason, StepStatus.FAILED, it.reason, it.suggestedFix, at = now) }
-        repo.record(ExecutionReport(
+        Graph.redactingHistory.record(ExecutionReport(
             routineId = null, routineName = "Mode: ${r.modeName} ${if (r.activated) "on" else "off"}", trigger = reason,
             startTime = now, endTime = now,
             status = when { r.failures.isEmpty() -> ExecStatus.SUCCESS; r.applied.isEmpty() -> ExecStatus.FAILED; else -> ExecStatus.PARTIAL },
@@ -68,11 +68,11 @@ class ModeService(
         val decisions = manager.reconcile().filter { it.action != ReconcileAction.KEPT }
         val now = System.currentTimeMillis()
         recovered.filter { it.changed }.forEach { r ->
-            repo.record(ExecutionReport(null, "Mode: ${r.modeName} restore resumed", reason, now, now,
+            Graph.redactingHistory.record(ExecutionReport(null, "Mode: ${r.modeName} restore resumed", reason, now, now,
                 if (r.failures.isEmpty()) ExecStatus.SUCCESS else ExecStatus.PARTIAL,
                 steps = (r.applied + r.skipped).map { StepLog(it, StepStatus.SUCCESS, "Recovered", at = now) }))
         }
-        if (decisions.isNotEmpty()) repo.record(ExecutionReport(null, "Mode reconciliation", reason, now, now, ExecStatus.SUCCESS,
+        if (decisions.isNotEmpty()) Graph.redactingHistory.record(ExecutionReport(null, "Mode reconciliation", reason, now, now, ExecStatus.SUCCESS,
             steps = decisions.map { StepLog("${it.modeName}: ${it.key.label}", StepStatus.SKIPPED, it.message, at = now) }))
     }
 

@@ -73,7 +73,7 @@ fun Action.describe(n: NameLookup = NameLookup.Ids): String = when (this) {
     is DeactivateModeAction -> "Deactivate ${n.modeName(modeId)}"
     is ToggleModeAction -> "Toggle ${n.modeName(modeId)}"
     is WaitAction -> "Wait ${if (seconds >= 60) "${seconds / 60} min ${seconds % 60} s" else "$seconds s"}"
-    is SetVariableAction -> "Set {$name} = $value"
+    is SetVariableAction -> if (secret) "Set secret {$name}" else "Set {$name} = $value"
     is MathAction -> "{$name} ${op.symbol}= ${operand.toString().removeSuffix(".0")}"
     is HttpAction -> "HTTP ${method.name} $url"
     is RunRoutineAction -> "Run ${n.routineName(routineId)}"

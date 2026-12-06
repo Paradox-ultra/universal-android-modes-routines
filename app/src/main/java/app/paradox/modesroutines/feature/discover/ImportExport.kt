@@ -1,5 +1,6 @@
 package app.paradox.modesroutines.feature.discover
 
+import app.paradox.modesroutines.core.automation.Redactor
 import app.paradox.modesroutines.core.automation.flattenActions
 import app.paradox.modesroutines.core.automation.requiredPermissions
 import app.paradox.modesroutines.core.common.*
@@ -43,7 +44,8 @@ object ImportExport {
         val referenced = (r.actions + r.elseActions).flattenActions().mapNotNull { modeIdOf(it) } +
             r.triggers.filterIsInstance<ModeChangeTrigger>().map { it.modeId }
         val names = modes.filter { it.id in referenced }.associate { it.id to it.name }
-        return PrettyJson.encodeToString(RoutineExport.serializer(), r.toExport(names))
+        val safe = r.copy(actions = Redactor.stripSecrets(r.actions), elseActions = Redactor.stripSecrets(r.elseActions))
+        return PrettyJson.encodeToString(RoutineExport.serializer(), safe.toExport(names))
     }
 
     fun exportBackup(routines: List<Routine>, modes: List<ModeDef>): String = PrettyJson.encodeToString(Backup.serializer(), Backup(
@@ -85,6 +87,7 @@ object ImportExport {
             if (http.isNotEmpty()) add("Sends ${http.size} network request(s) to external servers.")
             if (http.any { it.url.startsWith("http://") }) add("Uses unencrypted http://.")
             if (http.any { it.allowLocalNetwork }) add("Allowed to reach devices on your local network.")
+            if (all.any { it is SetVariableAction && it.secret }) add("Contains secret variables; their values are not included and must be set after import.")
             if (http.any { it.saveResponse }) add("Stores web responses in a variable.")
             if (all.any { it is LaunchAppAction }) add("Opens other apps.")
             if (all.any { it is RunRoutineAction }) add("Run-routine actions were cleared; pick local routines after import.")
