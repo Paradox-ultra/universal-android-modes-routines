@@ -1,4 +1,4 @@
-# Feature completion report — v0.2.0-alpha
+# Feature completion report — v0.3.0-alpha
 
 Review items: see [REMEDIATION_STATUS.md](REMEDIATION_STATUS.md).
 

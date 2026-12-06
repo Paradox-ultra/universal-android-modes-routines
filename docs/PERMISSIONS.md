@@ -1,7 +1,8 @@
 # Permissions
 
-Nothing is requested at install or first launch. Each permission is requested only when the user
-enables a feature that needs it (routine builder, mode editor, or Permission Center). Imports never
+Nothing is requested at install. First launch offers an optional setup that explains the access needed by the
+features you pick (every step can be skipped; location, Bluetooth and notification access are off by default).
+Otherwise each permission is requested only when the user enables a feature that needs it (routine builder, mode editor, or permissions screen). Imports never
 grant permissions.
 
 | Permission / access | Type | Needed for | Data accessed | Revoke |
@@ -25,7 +26,7 @@ microphone.
 
 ## Health monitoring
 
-- Permission Center shows live state for each permission, why it is needed, which of *your*
+- permissions screen shows live state for each permission, why it is needed, which of *your*
   automations use it, and a Grant/Manage button.
 - `PermissionMonitor` stores a snapshot (`permission_states` table) and, on app start and boot,
   posts an alert listing affected routines/modes if a previously granted permission was revoked.

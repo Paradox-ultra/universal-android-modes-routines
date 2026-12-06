@@ -4,8 +4,14 @@ A privacy-first, open-source automation app for **non-Samsung Android phones** (
 OnePlus, OPPO/Realme, vivo/iQOO, Motorola, Nothing, ASUS, Sony, Lenovo…) inspired by Samsung's
 Modes and Routines. It uses standard Android APIs only — no root, no Shizuku, no account, no cloud.
 
-**Status: alpha (v0.2.0-alpha).** Core engine, modes and routine builder are implemented and
+**Status: alpha (v0.3.0-alpha).** Core engine, modes and routine builder are implemented and
 unit-tested; verified on an Android 17 emulator only. Not yet tested on physical devices.
+
+| First launch | Home (AMOLED) | Routine builder | Modes (light) |
+|---|---|---|---|
+| ![Setup](docs/screenshots/wizard-features-light.png) | ![Home](docs/screenshots/home-amoled.png) | ![Builder](docs/screenshots/builder-amoled.png) | ![Modes](docs/screenshots/modes-light.png) |
+
+More in [docs/screenshots](docs/screenshots). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## What it does
 
@@ -13,7 +19,7 @@ unit-tested; verified on an Android 17 emulator only. Not yet tested on physical
 - **Routines** — visual **WHEN → IF → THEN → ELSE** builder: multiple triggers, AND/OR/NOT and nested condition groups, sequential actions with delays, nested if/else branches, repeats, variables and math, run-another-routine, HTTP requests/webhooks, cooldowns, priority, stop-on-failure, test run, live preview, JSON export.
 - **Execution engine** independent of the UI: event-driven, per-routine execution lock, duplicate prevention, cooldowns, retries for transient failures, cancellation, loop protection, full history with condition trace and suggested fixes.
 - **Discover** — 15 local templates across categories, search/filter/save, import from file or pasted JSON with a mandatory security review (triggers, every action, network requests, permissions). Imports start disabled.
-- **Permission Center**, device **compatibility** screen, **battery & engine health** with OEM guidance, **diagnostics**, encrypted **secrets** for HTTP, local **backup/restore**, light/dark/system theme, rearrangeable dashboard, Quick Settings tile, active-mode notification with a "Turn off" action.
+- **First-launch setup** that asks only for the access your chosen features need, **permissions** overview, device **compatibility** screen, **battery & engine health** with OEM guidance, **diagnostics**, encrypted **secrets** for HTTP, local **backup/restore**, light/dark/system theme, rearrangeable dashboard, Quick Settings tile, active-mode notification with a "Turn off" action.
 
 ## Implemented vs. planned
 

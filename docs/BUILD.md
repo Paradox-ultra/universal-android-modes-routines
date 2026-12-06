@@ -1,6 +1,6 @@
 # Building
 
-## Toolchain (as used for v0.2.0-alpha)
+## Toolchain (as used for v0.3.0-alpha)
 
 | Item | Version |
 |---|---|
