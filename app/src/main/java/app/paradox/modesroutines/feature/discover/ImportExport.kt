@@ -84,12 +84,15 @@ object ImportExport {
         val warnings = buildList {
             if (http.isNotEmpty()) add("Sends ${http.size} network request(s) to external servers.")
             if (http.any { it.url.startsWith("http://") }) add("Uses unencrypted http://.")
+            if (http.any { it.allowLocalNetwork }) add("Allowed to reach devices on your local network.")
+            if (http.any { it.saveResponse }) add("Stores web responses in a variable.")
             if (all.any { it is LaunchAppAction }) add("Opens other apps.")
             if (all.any { it is RunRoutineAction }) add("Run-routine actions were cleared; pick local routines after import.")
             if (routine.triggers.isEmpty()) add("No triggers: runs only when started manually.")
             add("Imported routines start disabled. Permissions are never granted automatically.")
         }
-        return ImportReview(routine, routine.triggers, all, http.map { "${it.method} ${it.url}" },
+        return ImportReview(routine, routine.triggers, all,
+            http.map { "${it.method} ${it.url}" + if (it.allowLocalNetwork) " (local network allowed)" else "" },
             routine.requiredPermissions(), warnings, unresolved.distinct())
     }
 

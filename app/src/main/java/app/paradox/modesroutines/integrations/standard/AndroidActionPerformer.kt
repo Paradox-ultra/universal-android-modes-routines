@@ -15,11 +15,6 @@ import app.paradox.modesroutines.core.device.Notifier
 import app.paradox.modesroutines.core.device.SecretStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URL
-import java.net.UnknownHostException
 
 /** Tracks whether an app screen is visible, which decides if activities may be started directly. */
 object ForegroundTracker {
@@ -106,9 +101,13 @@ class AndroidActionPerformer(
     }
 
     private suspend fun http(a: HttpAction, vars: VariableStore): ActionResult {
+        val usesSecrets = SecretStore.PLACEHOLDER.containsMatchIn(a.url) || a.headers.values.any { SecretStore.PLACEHOLDER.containsMatchIn(it) } ||
+            (a.body?.let { SecretStore.PLACEHOLDER.containsMatchIn(it) } == true)
+        if (usesSecrets && !a.url.trim().startsWith("https://", ignoreCase = true)) {
+            return ActionResult.Failure("Secrets are only sent over https; this request uses plain http", "Change the URL to https://")
+        }
         val (url, missingInUrl) = secrets.resolve(interpolate(a.url, vars))
         if (url == null) return ActionResult.Failure("Secret \"$missingInUrl\" is not stored", "Add it in Settings › Secrets")
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return ActionResult.Failure("Only http(s) URLs are allowed")
         val headers = mutableMapOf<String, String>()
         for ((k, v) in a.headers) {
             val (resolved, missing) = secrets.resolve(v)
@@ -116,45 +115,28 @@ class AndroidActionPerformer(
             headers[k] = resolved
         }
         val body = a.body?.let { secrets.resolve(interpolate(it, vars)).first }
-        return withContext(Dispatchers.IO) {
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = a.method.name
-                    connectTimeout = a.timeoutSeconds.coerceIn(1, 60) * 1000
-                    readTimeout = a.timeoutSeconds.coerceIn(1, 60) * 1000
-                    instanceFollowRedirects = true
-                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                    if (a.method == HttpMethod.POST) {
-                        doOutput = true
-                        if (headers.keys.none { it.equals("Content-Type", true) }) setRequestProperty("Content-Type", "application/json")
-                        outputStream.use { it.write((body ?: "").toByteArray()) }
-                    }
-                }
-                val code = conn.responseCode
-                val text = (if (code >= 400) conn.errorStream else conn.inputStream)?.use { s ->
-                    val buf = ByteArray(MAX_BODY); var n = 0
-                    while (n < MAX_BODY) { val r = s.read(buf, n, MAX_BODY - n); if (r < 0) break; n += r }
-                    String(buf, 0, n, Charsets.UTF_8)
-                } ?: ""
-                vars.set("http_status", code.toString())
-                vars.set("http_body", text)
+        // Only idempotent GET requests may be retried automatically; a POST/webhook is never repeated.
+        val retryable = a.method == HttpMethod.GET
+        val outcome = withContext(Dispatchers.IO) {
+            http.execute(HttpRequestSpec(a.method.name, url, headers, body, a.timeoutSeconds.coerceIn(1, 60) * 1000L, a.allowLocalNetwork))
+        }
+        return when (outcome) {
+            is HttpOutcome.Blocked -> ActionResult.Failure("Blocked: ${outcome.reason}", "Use a public https URL")
+            is HttpOutcome.NetworkError -> ActionResult.Failure(outcome.reason + if (!retryable) " (not retried: POST may have side effects)" else "",
+                "Check your connection", transient = retryable)
+            is HttpOutcome.Response -> {
+                vars.set("http_status", outcome.code.toString())
+                if (a.saveResponse) vars.set("http_body", outcome.body)
+                val via = if (outcome.redirects > 0) " after ${outcome.redirects} redirect(s)" else ""
                 when {
-                    code in 200..399 -> ActionResult.Success("HTTP $code")
-                    code >= 500 -> ActionResult.Failure("Server error HTTP $code", "Try again later", transient = true)
-                    else -> ActionResult.Failure("HTTP $code", if (code == 401 || code == 403) "Check the credentials/secret used in headers" else null)
+                    outcome.code in 200..299 -> ActionResult.Success("HTTP ${outcome.code}$via")
+                    outcome.code in 300..399 -> ActionResult.Failure("HTTP ${outcome.code} redirect without a usable Location")
+                    outcome.code >= 500 -> ActionResult.Failure("Server error HTTP ${outcome.code}", "Try again later", transient = retryable)
+                    else -> ActionResult.Failure("HTTP ${outcome.code}", if (outcome.code == 401 || outcome.code == 403) "Check the credentials/secret used in headers" else null)
                 }
-            } catch (e: UnknownHostException) {
-                ActionResult.Failure("No internet or unknown host", "Check your connection", transient = true)
-            } catch (e: SocketTimeoutException) {
-                ActionResult.Failure("Request timed out after ${a.timeoutSeconds}s", "Increase the timeout or check the server", transient = true)
-            } catch (e: IOException) {
-                ActionResult.Failure("Network error: ${e.message}", transient = true)
-            } finally {
-                conn?.disconnect()
             }
         }
     }
 
-    companion object { private const val MAX_BODY = 4096 }
+    private val http = SafeHttpClient()
 }

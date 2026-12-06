@@ -235,6 +235,10 @@ data class HttpAction(
     val headers: Map<String, String> = emptyMap(),
     val body: String? = null,
     val timeoutSeconds: Int = 15,
+    /** Permit RFC 1918 / ULA destinations (e.g. a home-automation hub). Loopback/link-local are never allowed. */
+    val allowLocalNetwork: Boolean = false,
+    /** Store the (truncated) response body in {http_body}. Off by default to avoid keeping sensitive data. */
+    val saveResponse: Boolean = false,
 ) : Action()
 
 @Serializable @SerialName("run_routine")
