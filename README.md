@@ -1,89 +1,74 @@
-# Universal Android Modes & Routines
+# Modes & Routines (universal Android)
 
-A local-first Android automation app inspired by Samsung Modes and Routines, built for non-Samsung Android phones.
+A privacy-first, open-source automation app for **non-Samsung Android phones** (Pixel, Xiaomi/Redmi/POCO,
+OnePlus, OPPO/Realme, vivo/iQOO, Motorola, Nothing, ASUS, Sony, Lenovo…) inspired by Samsung's
+Modes and Routines. It uses standard Android APIs only — no root, no Shizuku, no account, no cloud.
 
-> **Project status: Planning / initial repository scaffold.** This repository currently contains the product brief and implementation requirements. It is not yet a completed Android application, and no release APK is available at this stage.
+**Status: alpha (v0.1.0-alpha).** Core engine, modes and routine builder are implemented and
+unit-tested; verified on an Android 17 emulator only. Not yet tested on physical devices.
 
-## Vision
+## What it does
 
-Bring powerful, dependable device automation to Google Pixel, Xiaomi, Redmi, POCO, OnePlus, OPPO, Realme, Vivo, iQOO, Motorola, Nothing, ASUS, Sony, Lenovo, and other Android devices.
+- **Modes** — named device configurations (brightness, adaptive brightness, screen timeout, media/ring/notification/alarm volume, ringer mode, Do Not Disturb), optional app launch, scheduled or trigger-based on/off, auto-off timer. A **Mode State Manager** handles priorities and conflicts, tracks which mode changed which setting, restores settings on deactivation, never overwrites a setting you changed manually, and recovers after crashes/reboots.
+- **Routines** — visual **WHEN → IF → THEN → ELSE** builder: multiple triggers, AND/OR/NOT and nested condition groups, sequential actions with delays, nested if/else branches, repeats, variables and math, run-another-routine, HTTP requests/webhooks, cooldowns, priority, stop-on-failure, test run, live preview, JSON export.
+- **Execution engine** independent of the UI: event-driven, per-routine execution lock, duplicate prevention, cooldowns, retries for transient failures, cancellation, loop protection, full history with condition trace and suggested fixes.
+- **Discover** — 15 local templates across categories, search/filter/save, import from file or pasted JSON with a mandatory security review (triggers, every action, network requests, permissions). Imports start disabled.
+- **Permission Center**, device **compatibility** screen, **battery & engine health** with OEM guidance, **diagnostics**, encrypted **secrets** for HTTP, local **backup/restore**, light/dark/system theme, rearrangeable dashboard, Quick Settings tile, active-mode notification with a "Turn off" action.
 
-The app should help people create reusable **Modes** (device profiles) and **Routines** (WHEN → IF → THEN → ELSE automations), while respecting Android's platform and manufacturer restrictions.
+## Implemented vs. planned
 
-## Product pillars
+| Area | Status |
+|---|---|
+| Time / date / interval triggers | Implemented (exact alarms when permitted, inexact fallback) |
+| Battery level, charging, battery full, screen on/off, unlock, wired headset, Wi-Fi (incl. SSID) | Implemented (listener service, only while needed) |
+| Bluetooth connect/disconnect, boot | Implemented (system broadcasts) |
+| Notification trigger (app / keyword) | Implemented (notification listener; content never stored) |
+| Mode-change trigger | Implemented |
+| Location / geofence, sunrise/sunset, app opened (usage access), sensors | **Planned** |
+| Home-screen widgets, AI routine builder, public marketplace with ratings | **Planned** |
+| Shizuku | Detection only; privileged operations **not implemented** |
+| Root | **Not implemented** (never calls `su`) |
 
-- **Modes:** Sleep, College, Work, Gaming, Driving, and unlimited custom profiles.
-- **Routines:** Time, location, Wi-Fi, Bluetooth, battery, app-usage, notification, device-state, and sensor triggers where supported.
-- **Visual automation builder:** Multiple triggers, AND/OR/NOT conditions, nested groups, ordered actions, delays, variables, branches, and execution history.
-- **Capability-aware actions:** Clearly identify features available through standard Android APIs, special permissions, Shizuku/ADB, or root.
-- **Reliability:** Conflict handling, state restoration, reboot recovery, diagnostics, and battery-conscious event-driven execution.
-- **Privacy:** Local-first data, no mandatory account, no unnecessary data collection, and safe routine import/export.
+## Android limitations (by design, not bugs)
 
-## Planned technology
+- Apps cannot toggle Wi-Fi (Android 10+), Bluetooth (13+), mobile data, airplane mode, location or battery saver. The app offers the matching settings panel instead and labels these as *Restricted by Android*.
+- Opening an app/link from the background is blocked by Android 10+; the app posts a tap-to-open notification instead.
+- Screen/charger/battery-level/headset/Wi-Fi events are only delivered to running components, so a minimal foreground service with a silent notification runs while such triggers are enabled.
+- Some OEMs (notably Xiaomi, OPPO/Realme/OnePlus, vivo) kill background apps; see Settings › Battery & engine health.
+- Wi-Fi network names require location permission (Android policy).
 
-- Kotlin
-- Jetpack Compose + Material 3
-- Room and DataStore
-- Kotlin Coroutines and Flow
-- WorkManager / AlarmManager where appropriate
-- Native Android APIs and services
-- Optional Shizuku / ADB / root integration
+## Supported versions
 
-## Android compatibility
+Android 10 (API 29) through Android 17 (API 37). Tested: Android 17 emulator (`sdk_gphone64_x86_64`) only.
 
-The initial target is Android 10 and newer. Actual support will vary by Android release, permissions, hardware, and OEM customizations. The app must never pretend that an operation succeeded when Android blocks it. Unsupported actions should be marked clearly and given a legitimate fallback, such as opening the relevant system settings page.
+## Build, test, install
 
-## Repository structure (planned)
-
-```text
-app/
-core/
-  automation/
-  database/
-  device/
-  permissions/
-  common/
-feature/
-  home/
-  modes/
-  routines/
-  discover/
-  settings/
-integrations/
-  standard/
-  shizuku/
-  root/
-background/
-testing/
-docs/
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Build and release
+Details and toolchain versions: [docs/BUILD.md](docs/BUILD.md). Official builds are published on the
+[GitHub Releases](https://github.com/Paradox-ultra/universal-android-modes-routines/releases) page.
+Current builds are **debug-signed alpha builds**, not production-signed releases.
 
-The Android Studio project, Gradle wrapper, source code, tests, and build instructions will be added as implementation progresses.
+## Privacy & permissions
 
-A distributable APK must only be labelled **ready** after:
-1. A clean release build succeeds.
-2. The APK installs and launches on supported test devices.
-3. Core modes and routines are tested against real Android APIs.
-4. Permissions, OEM limitations, and known issues are documented.
-5. The APK artifact is attached to a GitHub Release.
+Local-first; no account, analytics or tracking. Permissions are requested only when a feature
+needs them. See [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/PERMISSIONS.md](docs/PERMISSIONS.md).
 
-No signing secrets, keystores, passwords, or API tokens should be committed to this repository.
+## Documentation
 
-## Development workflow
+[Product requirements](docs/PRODUCT_REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Database schema](docs/DATABASE.md) · [Compatibility](docs/COMPATIBILITY.md) ·
+[Testing](docs/TESTING.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Feature status](docs/FEATURE_STATUS.md)
 
-1. Read [the product requirements](docs/PRODUCT_REQUIREMENTS.md).
-2. Review Android platform restrictions before implementing each action.
-3. Build in small, testable phases: foundation → modes → routine engine → triggers/actions → advanced integrations → release.
-4. Keep the `main` branch buildable.
-5. Use pull requests for larger changes and include tests.
-6. Update the compatibility matrix and known limitations as device testing expands.
+## Contributing & bugs
 
-## Current deliverables
-
-- [Product requirements and implementation brief](docs/PRODUCT_REQUIREMENTS.md)
+Open an issue with your device model, Android version, and the execution entry from
+Settings › History & diagnostics (enable "Developer diagnostics" to copy raw JSON).
+Pull requests welcome; please run unit tests first and keep `main` buildable.
 
 ## License
 
-No license has been selected yet. Until a license is added, standard copyright restrictions apply; public visibility does not automatically grant permission to reuse the code.
+Not yet selected by the project owner.

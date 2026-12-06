@@ -1,0 +1,318 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package app.paradox.modesroutines.feature.routines
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.paradox.modesroutines.core.automation.*
+import app.paradox.modesroutines.core.common.*
+import app.paradox.modesroutines.ui.*
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+// ------------------------------------------------------------------ Triggers
+
+private val triggerKinds: List<Pair<String, () -> Trigger>> = listOf(
+    "Time of day" to { TimeTrigger(8, 0) },
+    "Specific date & time" to { DateTimeTrigger(System.currentTimeMillis() + 3_600_000) },
+    "Repeat every N minutes" to { IntervalTrigger(60) },
+    "Battery level" to { BatteryLevelTrigger(20, true) },
+    "Charger connected / disconnected" to { PowerTrigger(true) },
+    "Battery full" to { BatteryFullTrigger },
+    "Wi-Fi" to { WifiTrigger(true) },
+    "Bluetooth" to { BluetoothTrigger(true) },
+    "Screen on / off" to { ScreenTrigger(true) },
+    "Device unlocked" to { UnlockTrigger },
+    "Device starts" to { BootTrigger },
+    "Wired headset" to { HeadsetTrigger(true) },
+    "Notification received" to { NotificationTrigger() },
+    "Mode activated / deactivated" to { ModeChangeTrigger(0, true) },
+)
+
+private fun triggerKindOf(t: Trigger) = triggerKinds.indexOfFirst { it.second()::class == t::class }.coerceAtLeast(0)
+
+@Composable
+fun TriggerEditorDialog(initial: Trigger?, modes: List<ModeDef>, onDismiss: () -> Unit, onSave: (Trigger) -> Unit) {
+    var t by remember { mutableStateOf(initial ?: TimeTrigger(8, 0)) }
+    EditorDialog(if (initial == null) "Add trigger" else "Edit trigger", onDismiss, onSave = { onSave(t) }) {
+        DropdownField("When", triggerKinds, triggerKinds[triggerKindOf(t)], { it.first }, { t = it.second() })
+        Spacer(Modifier.height(12.dp))
+        when (val v = t) {
+            is TimeTrigger -> {
+                TimeFields(v.hour, v.minute) { h, m -> t = v.copy(hour = h, minute = m) }
+                DaysPicker(v.days) { t = v.copy(days = it) }
+            }
+            is DateTimeTrigger -> {
+                val dt = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(v.epochMillis), ZoneId.systemDefault())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberField("Year", dt.year, { y -> t = v.copy(epochMillis = runCatching { dt.withYear(y) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1.3f))
+                    NumberField("Month", dt.monthValue, { m -> t = v.copy(epochMillis = runCatching { dt.withMonth(m) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1f))
+                    NumberField("Day", dt.dayOfMonth, { d -> t = v.copy(epochMillis = runCatching { dt.withDayOfMonth(d) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1f))
+                }
+                TimeFields(dt.hour, dt.minute) { h, m -> t = v.copy(epochMillis = dt.withHour(h).withMinute(m).toMillis()) }
+            }
+            is IntervalTrigger -> NumberField("Minutes (min 15 recommended)", v.minutes, { t = v.copy(minutes = it.coerceAtLeast(1)) })
+            is BatteryLevelTrigger -> {
+                Choice(listOf(true to "Drops below", false to "Rises to"), v.below) { t = v.copy(below = it) }
+                LabeledSlider("Battery", v.percent, 1..99, "%") { t = v.copy(percent = it) }
+            }
+            is PowerTrigger -> Choice(listOf(true to "Connected", false to "Disconnected"), v.connected) { t = v.copy(connected = it) }
+            is WifiTrigger -> {
+                Choice(listOf(true to "Connects", false to "Disconnects"), v.connected) { t = v.copy(connected = it) }
+                TextInput("Network name (blank = any)", v.ssid ?: "") { t = v.copy(ssid = it.ifBlank { null }) }
+                Hint("Android reveals the network name only with location permission (\"Allow all the time\" for background).")
+            }
+            is BluetoothTrigger -> {
+                Choice(listOf(true to "Connects", false to "Disconnects"), v.connected) { t = v.copy(connected = it) }
+                TextInput("Device name contains (blank = any)", v.deviceName ?: "") { t = v.copy(deviceName = it.ifBlank { null }) }
+            }
+            is ScreenTrigger -> Choice(listOf(true to "Turns on", false to "Turns off"), v.on) { t = v.copy(on = it) }
+            is HeadsetTrigger -> Choice(listOf(true to "Plugged in", false to "Unplugged"), v.connected) { t = v.copy(connected = it) }
+            is NotificationTrigger -> {
+                TextInput("App package (blank = any app)", v.packageName ?: "") { t = v.copy(packageName = it.ifBlank { null }) }
+                TextInput("Contains keyword (optional)", v.keyword ?: "") { t = v.copy(keyword = it.ifBlank { null }) }
+                Hint("Matched on the device only. Notification text is never stored or uploaded.")
+            }
+            is ModeChangeTrigger -> {
+                ModePicker(modes, v.modeId) { t = v.copy(modeId = it) }
+                Choice(listOf(true to "Activated", false to "Deactivated"), v.activated) { t = v.copy(activated = it) }
+            }
+            BatteryFullTrigger, UnlockTrigger, BootTrigger -> Hint(t.describe())
+        }
+        if (t.mechanism() == TriggerMechanism.LISTENER_SERVICE) {
+            Hint("Uses a small foreground listener service with a silent notification while this trigger is enabled.")
+        }
+    }
+}
+
+private fun LocalDateTime.toMillis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+// ------------------------------------------------------------------ Conditions
+
+private val conditionKinds: List<Pair<String, () -> Condition>> = listOf(
+    "Time range" to { TimeRangeCondition(8 * 60, 17 * 60) },
+    "Days of week" to { DaysCondition(WEEKDAYS) },
+    "Battery level" to { BatteryCondition(Compare.LESS, 30) },
+    "Charging" to { ChargingCondition(true) },
+    "Wi-Fi" to { WifiCondition(true) },
+    "Bluetooth device" to { BluetoothCondition(true) },
+    "Headphones" to { HeadphonesCondition(true) },
+    "Mobile data" to { MobileDataCondition(true) },
+    "Mode state" to { ModeCondition(0, true) },
+    "Variable" to { VariableCondition("counter", Compare.GREATER, "0") },
+    "Nested group (AND/OR)" to { ConditionGroup(LogicOp.OR) },
+)
+
+@Composable
+fun ConditionEditorDialog(initial: Condition?, modes: List<ModeDef>, onDismiss: () -> Unit, onSave: (Condition) -> Unit) {
+    var c by remember { mutableStateOf(initial ?: TimeRangeCondition(8 * 60, 17 * 60)) }
+    val kind = conditionKinds.indexOfFirst { it.second()::class == c::class }.coerceAtLeast(0)
+    EditorDialog(if (initial == null) "Add condition" else "Edit condition", onDismiss, onSave = { onSave(c) }) {
+        DropdownField("If", conditionKinds, conditionKinds[kind], { it.first }, { c = it.second() })
+        Spacer(Modifier.height(12.dp))
+        when (val v = c) {
+            is TimeRangeCondition -> {
+                Text("From", style = MaterialTheme.typography.labelLarge)
+                TimeFields(v.startMinute / 60, v.startMinute % 60) { h, m -> c = v.copy(startMinute = h * 60 + m) }
+                Text("Until", style = MaterialTheme.typography.labelLarge)
+                TimeFields(v.endMinute / 60, v.endMinute % 60) { h, m -> c = v.copy(endMinute = h * 60 + m) }
+                Hint("Ranges may cross midnight, e.g. 22:00 → 07:00.")
+            }
+            is DaysCondition -> DaysPicker(v.days) { c = v.copy(days = it) }
+            is BatteryCondition -> {
+                Choice(listOf(Compare.LESS to "Below", Compare.GREATER to "Above"), v.op) { c = v.copy(op = it) }
+                LabeledSlider("Battery", v.percent, 1..100, "%") { c = v.copy(percent = it) }
+            }
+            is ChargingCondition -> Choice(listOf(true to "Charging", false to "Not charging"), v.charging) { c = v.copy(charging = it) }
+            is WifiCondition -> {
+                Choice(listOf(true to "Connected", false to "Not connected"), v.connected) { c = v.copy(connected = it) }
+                TextInput("Network name (blank = any)", v.ssid ?: "") { c = v.copy(ssid = it.ifBlank { null }) }
+            }
+            is BluetoothCondition -> {
+                Choice(listOf(true to "Connected", false to "Not connected"), v.connected) { c = v.copy(connected = it) }
+                TextInput("Device name contains (blank = any)", v.deviceName ?: "") { c = v.copy(deviceName = it.ifBlank { null }) }
+            }
+            is HeadphonesCondition -> Choice(listOf(true to "Connected", false to "Not connected"), v.connected) { c = v.copy(connected = it) }
+            is MobileDataCondition -> Choice(listOf(true to "On mobile data", false to "Not on mobile data"), v.connected) { c = v.copy(connected = it) }
+            is ModeCondition -> {
+                ModePicker(modes, v.modeId) { c = v.copy(modeId = it) }
+                Choice(listOf(true to "Is active", false to "Is not active"), v.active) { c = v.copy(active = it) }
+            }
+            is VariableCondition -> {
+                TextInput("Variable name", v.name) { c = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
+                Choice(Compare.entries.map { it to it.symbol }, v.op) { c = v.copy(op = it) }
+                TextInput("Value", v.value) { c = v.copy(value = it) }
+            }
+            is ConditionGroup -> Hint("Adds an empty nested group. Add conditions inside it in the builder.")
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Actions
+
+@Composable
+fun ActionPickerDialog(onDismiss: () -> Unit, onPick: (Action) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text("Add action") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                ActionCategory.entries.forEach { cat ->
+                    SectionLabel(cat.label)
+                    ActionRegistry.all.filter { it.category == cat }.forEach { d ->
+                        Column(Modifier.fillMaxWidth().clickable { onPick(d.template()) }.padding(vertical = 8.dp, horizontal = 4.dp)) {
+                            Text(d.displayName, style = MaterialTheme.typography.bodyLarge)
+                            Text(d.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        })
+}
+
+@Composable
+fun ActionEditorDialog(
+    initial: Action, modes: List<ModeDef>, routines: List<Routine>, isNew: Boolean,
+    onDismiss: () -> Unit, onSave: (Action) -> Unit,
+) {
+    var a by remember { mutableStateOf(initial) }
+    var pickApp by remember { mutableStateOf(false) }
+    val d = ActionRegistry.descriptorFor(a)
+    EditorDialog(if (isNew) "Add: ${d?.displayName}" else "Edit: ${d?.displayName}", onDismiss, onSave = { onSave(a) },
+        valid = when (val v = a) {
+            is LaunchAppAction -> v.packageName.isNotBlank()
+            is ActivateModeAction -> v.modeId > 0; is DeactivateModeAction -> v.modeId > 0; is ToggleModeAction -> v.modeId > 0
+            is RunRoutineAction -> v.routineId > 0
+            is HttpAction -> v.url.startsWith("http://") || v.url.startsWith("https://")
+            is OpenUrlAction -> v.url.contains(":")
+            is SetVariableAction -> v.name.isNotBlank(); is MathAction -> v.name.isNotBlank()
+            else -> true
+        }) {
+        d?.let { Hint(it.description + if (it.oemNotes.isNotBlank()) "\n${it.oemNotes}" else "") }
+        Spacer(Modifier.height(8.dp))
+        when (val v = a) {
+            is SetSettingAction -> SettingValueEditor(v.key, v.value) { a = v.copy(value = it) }
+            is LaunchAppAction -> {
+                OutlinedButton(onClick = { pickApp = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (v.packageName.isBlank()) "Choose app" else (v.label ?: v.packageName))
+                }
+                if (pickApp) AppPickerDialog({ pickApp = false }) { app -> a = v.copy(packageName = app.packageName, label = app.label); pickApp = false }
+            }
+            is OpenUrlAction -> TextInput("URL", v.url) { a = v.copy(url = it.trim()) }
+            is NavigateAction -> TextInput("Destination (address or place)", v.destination) { a = v.copy(destination = it) }
+            is NotifyAction -> {
+                TextInput("Title", v.title) { a = v.copy(title = it) }
+                TextInput("Text (use {variable} to insert values)", v.text) { a = v.copy(text = it) }
+            }
+            is StartTimerAction -> {
+                NumberField("Minutes", v.seconds / 60, { a = v.copy(seconds = it.coerceIn(1, 1439) * 60) })
+                TextInput("Label", v.label) { a = v.copy(label = it) }
+            }
+            is OpenSettingsAction -> DropdownField("Settings screen", SettingsPanel.entries, v.panel, { it.label }, { a = v.copy(panel = it) })
+            is ActivateModeAction -> ModePicker(modes, v.modeId) { a = v.copy(modeId = it) }
+            is DeactivateModeAction -> ModePicker(modes, v.modeId) { a = v.copy(modeId = it) }
+            is ToggleModeAction -> ModePicker(modes, v.modeId) { a = v.copy(modeId = it) }
+            is WaitAction -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField("Minutes", v.seconds / 60, { m -> a = v.copy(seconds = m * 60 + v.seconds % 60) }, Modifier.weight(1f))
+                NumberField("Seconds", v.seconds % 60, { s -> a = v.copy(seconds = (v.seconds / 60) * 60 + s.coerceIn(0, 59)) }, Modifier.weight(1f))
+            }
+            is SetVariableAction -> {
+                TextInput("Variable name", v.name) { a = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
+                TextInput("Value", v.value) { a = v.copy(value = it) }
+            }
+            is MathAction -> {
+                TextInput("Variable name", v.name) { a = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
+                Choice(MathOp.entries.map { it to it.symbol }, v.op) { a = v.copy(op = it) }
+                TextInput("Operand", v.operand.toString().removeSuffix(".0")) { s -> s.toDoubleOrNull()?.let { a = v.copy(operand = it) } }
+            }
+            is HttpAction -> {
+                Choice(HttpMethod.entries.map { it to it.name }, v.method) { a = v.copy(method = it) }
+                TextInput("URL", v.url) { a = v.copy(url = it.trim()) }
+                TextInput("Headers (one per line, Name: value)", v.headers.entries.joinToString("\n") { "${it.key}: ${it.value}" }, singleLine = false) { s ->
+                    a = v.copy(headers = s.lines().mapNotNull { l -> l.split(":", limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }
+                        .filter { it.first.isNotBlank() }.toMap())
+                }
+                if (v.method == HttpMethod.POST) TextInput("JSON body", v.body ?: "", singleLine = false) { a = v.copy(body = it) }
+                NumberField("Timeout (s)", v.timeoutSeconds, { a = v.copy(timeoutSeconds = it.coerceIn(1, 60)) })
+                Hint("Put tokens in Settings › Secrets and reference them as {{secret:name}}. Response is stored in {http_status} and {http_body}.")
+            }
+            is RunRoutineAction -> DropdownField("Routine", routines, routines.firstOrNull { it.id == v.routineId }, { it.name }, { a = v.copy(routineId = it.id) })
+            is RepeatAction -> NumberField("Times (max 100)", v.times, { a = v.copy(times = it.coerceIn(1, 100)) })
+            is BranchAction -> Hint("Edit the branch condition and its THEN/ELSE actions in the builder after adding it.")
+            StopRoutineAction -> Hint("Stops the routine; remaining actions are skipped.")
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Small building blocks
+
+@Composable
+fun EditorDialog(title: String, onDismiss: () -> Unit, onSave: () -> Unit, valid: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(title) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
+        confirmButton = { TextButton(onClick = onSave, enabled = valid) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (v, label) -> FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) }) }
+    }
+}
+
+@Composable
+fun TextInput(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
+    var text by remember { mutableStateOf(value) }
+    OutlinedTextField(text, { text = it; onChange(it) }, label = { Text(label) }, singleLine = singleLine,
+        minLines = if (singleLine) 1 else 3, modifier = Modifier.fillMaxWidth())
+}
+
+@Composable
+fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+@Composable
+fun LabeledSlider(label: String, value: Int, range: IntRange, unit: String, onChange: (Int) -> Unit) {
+    Text("$label: $value$unit", style = MaterialTheme.typography.labelLarge)
+    Slider(value.toFloat(), { onChange(it.toInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
+}
+
+@Composable
+fun TimeFields(hour: Int, minute: Int, onChange: (Int, Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumberField("Hour (0–23)", hour, { onChange(it.coerceIn(0, 23), minute) }, Modifier.weight(1f))
+        NumberField("Minute", minute, { onChange(hour, it.coerceIn(0, 59)) }, Modifier.weight(1f))
+    }
+}
+
+@Composable
+fun DaysPicker(mask: Int, onChange: (Int) -> Unit) {
+    Column {
+        Choice(listOf(0 to "Every day", WEEKDAYS to "Weekdays", WEEKENDS to "Weekends"), if (mask in setOf(0, WEEKDAYS, WEEKENDS)) mask else -1) { onChange(it) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DayOfWeek.entries.forEach { d ->
+                val bit = 1 shl (d.value - 1)
+                val on = mask == 0 || mask and bit != 0
+                FilterChip(selected = on, onClick = {
+                    val base = if (mask == 0) 0b1111111 else mask
+                    val next = base xor bit
+                    onChange(if (next == 0b1111111) 0 else next)
+                }, label = { Text(d.name.take(2).lowercase().replaceFirstChar { it.uppercase() }) })
+            }
+        }
+    }
+}
+
+@Composable
+fun ModePicker(modes: List<ModeDef>, selected: Long, onSelect: (Long) -> Unit) {
+    if (modes.isEmpty()) Hint("Create a mode first in the Modes tab.")
+    else DropdownField("Mode", modes, modes.firstOrNull { it.id == selected }, { "${it.icon} ${it.name}" }, { onSelect(it.id) })
+}
