@@ -80,6 +80,39 @@ class SerializationAndImportTest {
         assertFalse(d.contains("hunter2xx"))
     }
 
+    // ---------------------------------------------------------------- P1-06
+
+    @Test fun malformedTruncatedAndOversizedImportsFailSafely() {
+        val good = AutomationJson.encodeToString(RoutineExport.serializer(), Templates.all.first().export)
+        assertTrue(ImportExport.parseRoutine(good).isSuccess)
+        assertTrue(ImportExport.parseRoutine(good.dropLast(20)).isFailure) // truncated
+        assertTrue(ImportExport.parseRoutine("").isFailure)
+        val huge = """{"name":"x","description":"${"a".repeat(600_000)}"}"""
+        assertEquals("File is too large (max 512 KB)", ImportExport.parseRoutine(huge).exceptionOrNull()?.message)
+        val deep = "[".repeat(10_000) + "]".repeat(10_000)
+        assertEquals("File is nested too deeply", ImportExport.parseRoutine(deep).exceptionOrNull()?.message)
+    }
+
+    @Test fun structuralLimitsAndVersionAreEnforced() {
+        var a: Action = NotifyAction("t", "x")
+        repeat(12) { a = BranchAction(ConditionGroup(), listOf(a)) }
+        val deep = RoutineExport(name = "deep", actions = listOf(a))
+        assertTrue(ImportExport.validate(deep)!!.contains("nested too deeply"))
+        val many = RoutineExport(name = "many", actions = List(501) { WaitAction(1) })
+        assertTrue(ImportExport.validate(many)!!.contains("Too many actions"))
+        val future = RoutineExport(formatVersion = 99, name = "future")
+        assertTrue(ImportExport.validate(future)!!.contains("newer app version"))
+        assertNull(ImportExport.validate(Templates.all.first().export))
+    }
+
+    @Test fun backupsAreValidatedAndCarryNoSecrets() {
+        val r = Routine(1, "r", actions = listOf(SetVariableAction("k", "topsecretvalue", secret = true)))
+        val json = ImportExport.exportBackup(listOf(r), emptyList())
+        assertFalse(json.contains("topsecretvalue"))
+        assertTrue(ImportExport.parseBackup(json).isSuccess)
+        assertTrue(ImportExport.parseBackup(json.replace("\"formatVersion\": 1", "\"formatVersion\": 7")).isFailure)
+    }
+
     @Test fun flattenIncludesNestedActions() {
         val a = listOf(BranchAction(ConditionGroup(), listOf(NotifyAction("a", "b")), listOf(RepeatAction(2, listOf(WaitAction(1))))))
         assertEquals(4, a.flattenActions().size)

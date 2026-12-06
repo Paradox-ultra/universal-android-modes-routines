@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.content.ContextCompat
 import app.paradox.modesroutines.Graph
+import app.paradox.modesroutines.core.device.Notifier
 import app.paradox.modesroutines.core.automation.*
 import app.paradox.modesroutines.core.common.*
 import java.time.LocalDateTime
@@ -83,6 +84,11 @@ object TriggerRegistry {
         private set
     @Volatile var listenerTriggerCount = 0
         private set
+    /** Last foreground-service start failure (shown in Battery & engine health), or null. */
+    @Volatile var serviceStartError: String? = null
+        private set
+    @Volatile var lastSync: Long = 0
+        private set
 
     suspend fun owners(): List<Pair<String, Trigger>> {
         val repo = Graph.repo
@@ -102,10 +108,19 @@ object TriggerRegistry {
         val intent = Intent(ctx, TriggerService::class.java)
         if (listenerTriggerCount > 0) {
             runCatching { ContextCompat.startForegroundService(ctx, intent) }
-                .onFailure { android.util.Log.w("TriggerRegistry", "Cannot start listener service now: ${it.message}") }
+                .onSuccess { serviceStartError = null }
+                .onFailure {
+                    // e.g. ForegroundServiceStartNotAllowedException when started from the background.
+                    serviceStartError = "${it.javaClass.simpleName}: ${it.message ?: "start refused"}"
+                    android.util.Log.w("TriggerRegistry", "Cannot start listener service: $serviceStartError")
+                    Notifier.alert(ctx, "fgs", "Event triggers paused",
+                        "Android did not allow the trigger listener to start. Open the app once to resume screen, charger, battery, headset and Wi-Fi triggers.")
+                }
         } else {
             ctx.stopService(intent)
+            serviceStartError = null
         }
+        lastSync = System.currentTimeMillis()
         Graph.names.refresh()
     }
 }

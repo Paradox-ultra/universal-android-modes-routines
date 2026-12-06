@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -155,6 +156,13 @@ fun AppRoot() {
                 }
             }
         }
+        // Soft fade so content dissolves under the floating bar instead of colliding with it.
+        val bg = MaterialTheme.colorScheme.background
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(barSpace + 8.dp)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to bg.copy(alpha = 0f), 0.45f to bg.copy(alpha = 0.85f), 1f to bg)),
+        )
         FloatingNavBar(nav, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -172,9 +180,10 @@ private fun FloatingNavBar(nav: Nav, modifier: Modifier) {
     ) {
         Row(
             Modifier
-                .then(if (tokens.cardShadow) Modifier.shadow(18.dp, shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000))
-                else Modifier.shadow(12.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
+                .then(if (tokens.cardShadow) Modifier.shadow(24.dp, shape, ambientColor = Color(0x33000000), spotColor = Color(0x40000000))
+                else Modifier.shadow(16.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
                 .clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                 .background(if (tokens.isDark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest)
                 .padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),

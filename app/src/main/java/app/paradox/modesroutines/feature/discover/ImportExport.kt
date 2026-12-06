@@ -34,11 +34,68 @@ data class ImportReview(
 
 object ImportExport {
 
-    fun parseRoutine(json: String): Result<RoutineExport> = runCatching {
-        AutomationJson.decodeFromString(RoutineExport.serializer(), json.trim())
+    const val SUPPORTED_FORMAT = 1
+    const val MAX_IMPORT_CHARS = 512_000
+    const val MAX_JSON_DEPTH = 64
+    const val MAX_ACTION_DEPTH = 8
+    const val MAX_ACTIONS = 500
+    const val MAX_TRIGGERS = 50
+    const val MAX_BACKUP_ITEMS = 500
+
+    class ImportException(message: String) : Exception(message)
+
+    /** Cheap structural pre-check so hostile input can't exhaust the parser's stack. */
+    private fun checkRaw(json: String) {
+        if (json.length > MAX_IMPORT_CHARS) throw ImportException("File is too large (max ${MAX_IMPORT_CHARS / 1000} KB)")
+        var depth = 0; var inString = false; var escaped = false
+        for (c in json) {
+            if (inString) { if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false; continue }
+            when (c) {
+                '"' -> inString = true
+                '{', '[' -> if (++depth > MAX_JSON_DEPTH) throw ImportException("File is nested too deeply")
+                '}', ']' -> depth--
+            }
+        }
     }
 
-    fun parseBackup(json: String): Result<Backup> = runCatching { AutomationJson.decodeFromString(Backup.serializer(), json.trim()) }
+    private fun actionDepth(list: List<Action>): Int = list.maxOfOrNull { a ->
+        when (a) {
+            is BranchAction -> 1 + maxOf(actionDepth(a.thenActions), actionDepth(a.elseActions), conditionDepth(a.condition))
+            is RepeatAction -> 1 + actionDepth(a.actions)
+            else -> 1
+        }
+    } ?: 0
+
+    private fun conditionDepth(c: Condition): Int = if (c is ConditionGroup) 1 + (c.children.maxOfOrNull { conditionDepth(it) } ?: 0) else 1
+
+    /** Returns null if valid, else a user-facing reason. */
+    fun validate(e: RoutineExport): String? = when {
+        e.formatVersion > SUPPORTED_FORMAT -> "Made with a newer app version (format ${e.formatVersion}); update the app to import it"
+        e.name.isBlank() -> "Routine has no name"
+        e.triggers.size > MAX_TRIGGERS -> "Too many triggers (max $MAX_TRIGGERS)"
+        (e.actions + e.elseActions).flattenActions().size > MAX_ACTIONS -> "Too many actions (max $MAX_ACTIONS)"
+        maxOf(actionDepth(e.actions), actionDepth(e.elseActions)) > MAX_ACTION_DEPTH -> "Actions are nested too deeply (max $MAX_ACTION_DEPTH)"
+        conditionDepth(e.condition) > MAX_ACTION_DEPTH -> "Conditions are nested too deeply (max $MAX_ACTION_DEPTH)"
+        else -> null
+    }
+
+    fun parseRoutine(json: String): Result<RoutineExport> = runCatching {
+        checkRaw(json)
+        val e = try { AutomationJson.decodeFromString(RoutineExport.serializer(), json.trim()) }
+        catch (ex: Exception) { throw ImportException("Not a valid routine file (${ex.message?.lineSequence()?.firstOrNull()?.take(120)})") }
+        validate(e)?.let { throw ImportException(it) }
+        e
+    }
+
+    fun parseBackup(json: String): Result<Backup> = runCatching {
+        checkRaw(json)
+        val b = try { AutomationJson.decodeFromString(Backup.serializer(), json.trim()) }
+        catch (ex: Exception) { throw ImportException("Not a valid backup file") }
+        if (b.formatVersion > SUPPORTED_FORMAT) throw ImportException("Backup was made with a newer app version; update the app first")
+        if (b.modes.size + b.routines.size > MAX_BACKUP_ITEMS) throw ImportException("Backup has too many items")
+        b.routines.forEach { r -> validate(r)?.let { throw ImportException("Routine \"${r.name}\": $it") } }
+        b
+    }
 
     fun exportRoutine(r: Routine, modes: List<ModeDef>): String {
         val referenced = (r.actions + r.elseActions).flattenActions().mapNotNull { modeIdOf(it) } +

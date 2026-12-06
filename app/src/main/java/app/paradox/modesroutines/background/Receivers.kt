@@ -98,6 +98,11 @@ class ModeActionReceiver : BroadcastReceiver() {
  * Does nothing unless at least one enabled routine uses a notification trigger.
  */
 class EventNotificationListener : NotificationListenerService() {
+    /** The system can unbind listeners (e.g. after an update or low memory); ask to be rebound. */
+    override fun onListenerDisconnected() {
+        runCatching { requestRebind(ComponentName(this, EventNotificationListener::class.java)) }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (!TriggerRegistry.notificationTriggersActive || sbn.packageName == packageName || sbn.isOngoing) return
         val extras = sbn.notification.extras
@@ -150,6 +155,8 @@ object PermissionMonitor {
         val before = Graph.repo.permissionStates().associate { it.permissionId to it.granted }
         val revoked = now.filter { (p, granted) -> !granted && before[p.name] == true }.keys
         now.forEach { (p, g) -> Graph.repo.savePermissionState(p.name, g) }
+        // Any permission change can change which listeners may run: reconcile registrations.
+        if (now.any { (p, g) -> before[p.name] != null && before[p.name] != g }) TriggerRegistry.sync(ctx)
         if (revoked.isEmpty()) return
         val affected = Graph.repo.enabledRoutines().filter { r -> r.requiredPermissions().any { it in revoked } }
         val modes = Graph.repo.allModes().filter { m -> m.config.requiredPermissions().any { it in revoked } }
