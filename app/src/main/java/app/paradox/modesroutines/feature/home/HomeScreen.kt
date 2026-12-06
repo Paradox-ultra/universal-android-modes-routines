@@ -77,10 +77,10 @@ fun HomeScreen(nav: Nav) {
             sections.filter { it.second }.forEach { (section, _) ->
                 when (section) {
                     "Active modes" -> item(key = section) {
-                        AnimatedContent(active.firstOrNull()?.id, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "hero") { _ ->
-                            if (active.isEmpty()) IdleHero { nav.selectTab(Route.Modes) }
+                        AnimatedContent(active, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "hero") { shown ->
+                            if (shown.isEmpty()) IdleHero { nav.selectTab(Route.Modes) }
                             else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                active.forEach { m -> ActiveModeHero(m) { scope.launch { Graph.modeService.deactivate(m.id, "Home dashboard", 0) } } }
+                                shown.forEach { m -> ActiveModeHero(m) { scope.launch { Graph.modeService.deactivate(m.id, "Home dashboard", 0) } } }
                             }
                         }
                     }
