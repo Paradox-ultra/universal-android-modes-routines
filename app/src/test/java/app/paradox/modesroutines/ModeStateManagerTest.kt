@@ -1,6 +1,10 @@
 package app.paradox.modesroutines
 
 import app.paradox.modesroutines.core.automation.ModeStateManager
+import app.paradox.modesroutines.core.automation.ReconcileAction
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import app.paradox.modesroutines.core.automation.SettingsDevice
 import app.paradox.modesroutines.core.common.ActionResult
 import app.paradox.modesroutines.core.common.SettingKey
@@ -132,6 +136,92 @@ class ModeStateManagerTest {
         val m = ModeStateManager(FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10))), dev)
         m.activate(1); assertEquals(26, dev.raw)
         m.deactivate(1); assertEquals(200, dev.raw)
+    }
+
+    // ---------------------------------------------------------------- P0-03
+
+    @Test fun reconcileReleasesSettingsChangedOutsideTheMode() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70, MEDIA_VOLUME to 20))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10, MEDIA_VOLUME to 60)))
+        val m = ModeStateManager(store, dev)
+        m.activate(1)
+        dev.values[BRIGHTNESS] = 90 // changed while the app process was dead
+        val decisions = m.reconcile()
+        assertEquals(ReconcileAction.RELEASED, decisions.single { it.key == BRIGHTNESS }.action)
+        assertEquals(ReconcileAction.KEPT, decisions.single { it.key == MEDIA_VOLUME }.action)
+        m.deactivate(1)
+        assertEquals(90, dev.values[BRIGHTNESS]) // never restored over the external change
+        assertEquals(20, dev.values[MEDIA_VOLUME])
+    }
+
+    @Test fun unreadableSettingIsNotRestoredBlindly() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10)))
+        val m = ModeStateManager(store, dev)
+        m.activate(1)
+        dev.values[BRIGHTNESS] = 55; dev.unreadable += BRIGHTNESS
+        val r = m.deactivate(1)
+        assertEquals(55, dev.values[BRIGHTNESS])
+        assertTrue(r.skipped.any { "could not be read" in it })
+        assertEquals(ReconcileAction.UNREADABLE, run { m.activate(1); m.reconcile().single().action })
+    }
+
+    @Test fun storageFailureRollsBackDeviceWrites() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70, DND to 0))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10, DND to 1))).apply { failSetActive = true }
+        val r = ModeStateManager(store, dev).activate(1)
+        assertFalse(r.changed)
+        assertTrue(r.failures.single().reason.contains("rolled back"))
+        assertEquals(70, dev.values[BRIGHTNESS]); assertEquals(0, dev.values[DND])
+        assertTrue(store.records.isEmpty())
+        assertFalse(store.modes[1]!!.active)
+    }
+
+    @Test fun failedRecordWriteCreatesNoOwnership() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10))).apply { failUpsert = true }
+        val r = ModeStateManager(store, dev).activate(1)
+        assertFalse(r.changed)
+        assertEquals(70, dev.values[BRIGHTNESS])
+        assertTrue(store.records.isEmpty())
+    }
+
+    @Test fun permissionRevokedBetweenActivationsNeverCreatesOwnership() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70, MEDIA_VOLUME to 20))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10), mode(2, 90, BRIGHTNESS to 40, MEDIA_VOLUME to 80)))
+        val m = ModeStateManager(store, dev)
+        m.activate(1)
+        dev.denied += BRIGHTNESS // permission revoked
+        val r = m.activate(2)
+        assertEquals(1, r.failures.size)
+        assertEquals(10, dev.values[BRIGHTNESS])
+        assertNull(store.records[2L to BRIGHTNESS]?.takeIf { it.applied })
+        assertTrue(store.records[1L to BRIGHTNESS]!!.applied) // mode 1 still owns it
+    }
+
+    @Test fun equalPriorityNewestWinsDeterministically() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70))
+        val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10), mode(2, 50, BRIGHTNESS to 40), mode(3, 50, BRIGHTNESS to 60)))
+        val m = ModeStateManager(store, dev)
+        m.activate(1); m.activate(2); m.activate(3)
+        assertEquals(60, dev.values[BRIGHTNESS])
+        m.deactivate(3); assertEquals(40, dev.values[BRIGHTNESS]) // most recent remaining
+        m.deactivate(2); assertEquals(10, dev.values[BRIGHTNESS])
+        m.deactivate(1); assertEquals(70, dev.values[BRIGHTNESS])
+    }
+
+    @Test fun concurrentTransitionsAreSerialized() = runTest {
+        val dev = FakeDevice(mapOf(BRIGHTNESS to 70, MEDIA_VOLUME to 20))
+        val modes = (1L..6L).map { mode(it, (it * 10).toInt(), BRIGHTNESS to (it * 10).toInt(), MEDIA_VOLUME to (it * 5).toInt()) }
+        val store = FakeModeStore(modes)
+        val m = ModeStateManager(store, dev)
+        coroutineScope {
+            (1L..6L).map { id -> async { m.toggle(id) } }.awaitAll()
+            (1L..6L).map { id -> async { m.toggle(id) } }.awaitAll()
+        }
+        assertTrue(store.activeModes().isEmpty())
+        assertEquals(70, dev.values[BRIGHTNESS]); assertEquals(20, dev.values[MEDIA_VOLUME])
+        assertTrue(store.records.isEmpty())
     }
 
     @Test fun doubleActivationIsNoOp() = runTest {

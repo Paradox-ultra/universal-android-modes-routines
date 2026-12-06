@@ -36,7 +36,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Graph.init(context)
         async {
-            Graph.modeManager.recover()
+            Graph.modeService.recoverAndReconcile(intent.action?.substringAfterLast('.') ?: "Boot")
             Graph.modeService.restoreNotifications()
             TriggerRegistry.sync(context)
             PermissionMonitor.check(context)

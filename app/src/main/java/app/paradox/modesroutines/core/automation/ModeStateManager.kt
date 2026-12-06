@@ -88,6 +88,33 @@ class ModeStateManager(
             .map { deactivateLocked(it, forceInactive = true) }
     }
 
+
+    /**
+     * Startup/boot reconciliation: compares ownership records of active modes with the real device.
+     * A setting that no longer shows the mode's value was changed by the user, Android or another app,
+     * so ownership is released and it will never be "restored" over that change.
+     */
+    suspend fun reconcile(): List<ReconcileDecision> = mutex.withLock {
+        val active = store.activeModes().associateBy { it.id }
+        val decisions = mutableListOf<ReconcileDecision>()
+        for (r in store.records()) {
+            val mode = active[r.modeId] ?: continue
+            if (!r.applied) continue
+            val current = device.read(r.key)
+            when {
+                current == null -> decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.UNREADABLE,
+                    "${r.key.label} could not be read; it will not be restored automatically")
+                !device.matches(r.key, current, r.desiredValue) -> {
+                    store.upsertRecord(r.copy(applied = false, previousValue = null))
+                    decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.RELEASED,
+                        "${r.key.label} is now ${r.key.format(current)} (changed outside the mode); ownership released")
+                }
+                else -> decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.KEPT, "${r.key.label} still ${r.key.format(current)}")
+            }
+        }
+        decisions
+    }
+
     private suspend fun activateLocked(id: Long): ModeChangeReport {
         val mode = store.getMode(id)
             ?: return ModeChangeReport(id, "Unknown mode", true, false, failures = listOf(ActionResult.Failure("Mode no longer exists")))
@@ -99,48 +126,64 @@ class ModeStateManager(
         val applied = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val failures = mutableListOf<ActionResult.Failure>()
-
+        // Device writes made in this activation, for rollback if persisting state fails.
+        val undo = mutableListOf<Pair<SettingKey, Int?>>()
         val written = mutableListOf<Pair<SettingKey, Int>>()
-        // Fixed order (enum order): ringer mode is applied before DND, because changing the ringer
-        // can switch Do Not Disturb off on many Android versions.
-        for ((key, value) in mode.config.settings.entries.sortedBy { it.key.ordinal }.map { it.key to it.value }) {
-            val owner = records.firstOrNull { it.key == key && it.applied && it.modeId in active }
-            val ownerMode = owner?.let { active[it.modeId] }
-            if (ownerMode != null && ownerMode.priority > mode.priority) {
-                store.upsertRecord(SettingRecord(id, key, null, value, applied = false))
-                skipped += "${key.label}: kept by higher-priority mode \"${ownerMode.name}\""
-                continue
-            }
-            val baseline = if (owner != null) owner.previousValue else device.readRaw(key)
-            when (val r = device.write(key, value)) {
-                is ActionResult.Success -> {
-                    if (owner != null) store.upsertRecord(owner.copy(applied = false))
-                    store.upsertRecord(SettingRecord(id, key, baseline, value, applied = true))
-                    written += key to value
-                    applied += "${key.label} → ${key.format(value)}" +
-                        (ownerMode?.let { " (overrides \"${it.name}\")" } ?: "")
+
+        try {
+            // Fixed order (enum order): ringer mode is applied before DND, because changing the ringer
+            // can switch Do Not Disturb off on many Android versions.
+            for ((key, value) in mode.config.settings.entries.sortedBy { it.key.ordinal }.map { it.key to it.value }) {
+                val owner = records.firstOrNull { it.key == key && it.applied && it.modeId in active }
+                val ownerMode = owner?.let { active[it.modeId] }
+                if (ownerMode != null && ownerMode.priority > mode.priority) {
+                    store.upsertRecord(SettingRecord(id, key, null, value, applied = false))
+                    skipped += "${key.label}: kept by higher-priority mode \"${ownerMode.name}\""
+                    continue
                 }
-                is ActionResult.Failure -> failures += r.copy(reason = "${key.label}: ${r.reason}")
-                is ActionResult.Skipped -> skipped += "${key.label}: ${r.reason}"
+                val rawBefore = device.readRaw(key)
+                val baseline = if (owner != null) owner.previousValue else rawBefore
+                when (val r = device.write(key, value)) {
+                    is ActionResult.Success -> {
+                        undo += key to rawBefore
+                        if (owner != null) store.upsertRecord(owner.copy(applied = false))
+                        store.upsertRecord(SettingRecord(id, key, baseline, value, applied = true))
+                        written += key to value
+                        applied += "${key.label} → ${key.format(value)}" + (ownerMode?.let { " (overrides \"${it.name}\")" } ?: "")
+                    }
+                    // A failed write never creates ownership.
+                    is ActionResult.Failure -> failures += r.copy(reason = "${key.label}: ${r.reason}")
+                    is ActionResult.Skipped -> skipped += "${key.label}: ${r.reason}"
+                }
             }
+            // Post-verification: a later write (or the system) may have undone an earlier one.
+            for ((key, value) in written) {
+                val now = device.read(key) ?: continue
+                val dnd = mode.config.settings[SettingKey.DND]
+                if (key == SettingKey.RINGER_MODE && (dnd == 2 || dnd == 3) && now == 0) {
+                    skipped += "Ringer mode: Android keeps the ringer silent while DND is in ${SettingKey.DND.format(dnd)}"
+                    continue
+                }
+                if (!device.matches(key, now, value)) {
+                    applied.removeAll { it.startsWith("${key.label} →") }
+                    // Not actually applied: release ownership so nothing is "restored" later.
+                    store.records().firstOrNull { it.modeId == id && it.key == key }?.let { store.upsertRecord(it.copy(applied = false, previousValue = null)) }
+                    failures += ActionResult.Failure(
+                        "${key.label}: reverted by the system after being applied (now ${key.format(now)})",
+                        "Another setting in this mode or the system overrode it; check DND/ringer combinations",
+                    )
+                }
+            }
+            store.setActive(id, true, clock())
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // Storage failed after device writes: undo them so device state and records stay consistent.
+            undo.asReversed().forEach { (k, raw) -> if (raw != null) device.writeRaw(k, raw) }
+            runCatching { store.deleteRecords(id) }
+            runCatching { store.setActive(id, false, null) }
+            return ModeChangeReport(id, mode.name, true, false, failures = listOf(ActionResult.Failure(
+                "Could not save mode state (${e.javaClass.simpleName}); ${undo.size} change(s) rolled back", "Try again; free up storage if the phone is full")))
         }
-        // Post-verification: a later write (or the system) may have undone an earlier one.
-        for ((key, value) in written) {
-            val now = device.read(key) ?: continue
-            val dnd = mode.config.settings[SettingKey.DND]
-            if (key == SettingKey.RINGER_MODE && (dnd == 2 || dnd == 3) && now == 0) {
-                skipped += "Ringer mode: Android keeps the ringer silent while DND is in ${SettingKey.DND.format(dnd)}"
-                continue
-            }
-            if (!device.matches(key, now, value)) {
-                applied.removeAll { it.startsWith("${key.label} →") }
-                failures += ActionResult.Failure(
-                    "${key.label}: reverted by the system after being applied (now ${key.format(now)})",
-                    "Another setting in this mode or the system overrode it; check DND/ringer combinations",
-                )
-            }
-        }
-        store.setActive(id, true, clock())
         return ModeChangeReport(id, mode.name, true, true, applied, skipped, failures)
     }
 
@@ -153,8 +196,15 @@ class ModeStateManager(
         // Restore in reverse order of application (LIFO): DND is lifted before the ringer is checked,
         // because Android forces the ringer to silent while DND is in alarms-only/total-silence.
         val mine = records.filter { it.modeId == id }.sortedByDescending { it.key.ordinal }
-        // Mark inactive first: if we crash mid-way, recover() finishes the restoration.
-        store.setActive(id, false, null)
+        // Mark inactive first: if we crash mid-way, recover() finishes the restoration. Restoring is
+        // idempotent: a value already restored no longer matches the mode's value and is left alone.
+        try {
+            store.setActive(id, false, null)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return ModeChangeReport(id, name, false, false, failures = listOf(ActionResult.Failure(
+                "Could not save mode state (${e.javaClass.simpleName}); nothing was changed", "Try again")))
+        }
         val active = store.activeModes().filter { it.id != id }.associateBy { it.id }
 
         val applied = mutableListOf<String>()
@@ -164,9 +214,12 @@ class ModeStateManager(
         for (r in mine) {
             if (!r.applied) continue
             val current = device.read(r.key)
-            val untouched = current == null || device.matches(r.key, current, r.desiredValue)
-            if (!untouched) {
-                skipped += "${r.key.label}: changed manually to ${r.key.format(current!!)}, left as is"
+            if (current == null) {
+                skipped += "${r.key.label}: could not be read, left as is"
+                continue
+            }
+            if (!device.matches(r.key, current, r.desiredValue)) {
+                skipped += "${r.key.label}: changed manually to ${r.key.format(current)}, left as is"
                 continue
             }
             val successor = records
@@ -191,7 +244,11 @@ class ModeStateManager(
                 is ActionResult.Skipped -> skipped += "${r.key.label}: ${res.reason}"
             }
         }
-        store.deleteRecords(id)
+        runCatching { store.deleteRecords(id) } // if this fails, recover() retries; restoring is idempotent
         return ModeChangeReport(id, name, false, true, applied, skipped, failures)
     }
 }
+
+enum class ReconcileAction { KEPT, RELEASED, UNREADABLE }
+
+data class ReconcileDecision(val modeName: String, val key: SettingKey, val action: ReconcileAction, val message: String)

@@ -59,6 +59,23 @@ class ModeService(
         return r
     }
 
+    /**
+     * Finishes interrupted transitions, then reconciles ownership with the real device state.
+     * Every non-trivial decision is written to history so the user can see why a setting won't be restored.
+     */
+    suspend fun recoverAndReconcile(reason: String) {
+        val recovered = manager.recover()
+        val decisions = manager.reconcile().filter { it.action != ReconcileAction.KEPT }
+        val now = System.currentTimeMillis()
+        recovered.filter { it.changed }.forEach { r ->
+            repo.record(ExecutionReport(null, "Mode: ${r.modeName} restore resumed", reason, now, now,
+                if (r.failures.isEmpty()) ExecStatus.SUCCESS else ExecStatus.PARTIAL,
+                steps = (r.applied + r.skipped).map { StepLog(it, StepStatus.SUCCESS, "Recovered", at = now) }))
+        }
+        if (decisions.isNotEmpty()) repo.record(ExecutionReport(null, "Mode reconciliation", reason, now, now, ExecStatus.SUCCESS,
+            steps = decisions.map { StepLog("${it.modeName}: ${it.key.label}", StepStatus.SKIPPED, it.message, at = now) }))
+    }
+
     /** Re-posts notifications for active modes (after reboot / app update). */
     suspend fun restoreNotifications() {
         repo.activeModes().filter { it.config.showNotification }.forEach { Notifier.showMode(context, it) }

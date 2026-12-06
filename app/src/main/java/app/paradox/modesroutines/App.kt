@@ -24,7 +24,7 @@ class App : Application() {
         Graph.init(this)
         Notifier.createChannels(this)
         Graph.scope.launch {
-            Graph.modeManager.recover()
+            Graph.modeService.recoverAndReconcile("App start")
             Graph.names.refresh()
             TriggerRegistry.sync(this@App)
             PermissionMonitor.check(this@App)
