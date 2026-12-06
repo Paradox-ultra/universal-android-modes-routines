@@ -117,6 +117,19 @@ class Repository(private val db: AppDatabase, private val clock: () -> Long = Sy
     override suspend fun set(name: String, value: String) = db.variables().upsert(VariableEntity(name, value, clock()))
     suspend fun deleteVariable(name: String) = db.variables().delete(name)
 
+    // ---- Persistent runs (process-death recovery)
+    val runStore: RunStore = object : RunStore {
+        override suspend fun save(s: RunState) = db.activeRuns().upsert(ActiveRunEntity(
+            s.runId, s.program.routineId, s.status.name, s.resumeAt, s.updatedAt,
+            AutomationJson.encodeToString(RunState.serializer(), s),
+        ))
+        override suspend fun load(runId: String) = db.activeRuns().get(runId)?.decode()
+        override suspend fun all() = db.activeRuns().getAll().mapNotNull { it.decode() }
+        override suspend fun delete(runId: String) = db.activeRuns().delete(runId)
+        private fun ActiveRunEntity.decode() = runCatching { AutomationJson.decodeFromString(RunState.serializer(), stateJson) }.getOrNull()
+    }
+    val activeRunCount: Flow<Int> = db.activeRuns().observeCount()
+
     // ---- Permission snapshots (revocation detection)
     suspend fun permissionStates() = db.permissions().getAll()
     suspend fun savePermissionState(id: String, granted: Boolean) = db.permissions().upsert(PermissionStateEntity(id, granted, clock()))

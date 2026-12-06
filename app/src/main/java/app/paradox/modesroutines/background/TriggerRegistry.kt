@@ -12,6 +12,12 @@ import app.paradox.modesroutines.core.common.*
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+/** Wakes persisted routine runs (long waits and the crash watchdog). */
+class AlarmRunScheduler(private val ctx: Context) : RunScheduler {
+    override fun scheduleResume(runId: String, atMillis: Long, exact: Boolean) = AlarmScheduler.scheduleOneShot(ctx, "run:$runId", atMillis, exact)
+    override fun cancelResume(runId: String) = AlarmScheduler.cancel(ctx, "run:$runId")
+}
+
 /** Schedules time-based triggers with AlarmManager. Exact when permitted, otherwise inexact (documented degradation). */
 object AlarmScheduler {
     private const val PREFS = "alarms"
@@ -23,11 +29,11 @@ object AlarmScheduler {
 
     fun canExact(ctx: Context) = Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
-    fun scheduleOneShot(ctx: Context, key: String, atMillis: Long) {
+    fun scheduleOneShot(ctx: Context, key: String, atMillis: Long, exact: Boolean = true) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = pending(ctx, key, PendingIntent.FLAG_UPDATE_CURRENT)!!
         try {
-            if (canExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
+            if (exact && canExact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
         } catch (e: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pi)
@@ -57,7 +63,7 @@ object AlarmScheduler {
     /** Re-creates alarms for every enabled time-based trigger; removes stale ones. */
     fun sync(ctx: Context, wanted: Map<String, Trigger>) {
         val existing = scheduled(ctx)
-        existing.keys.filter { !it.startsWith("auto:") && it !in wanted }.forEach { cancel(ctx, it) }
+        existing.keys.filter { !it.startsWith("auto:") && !it.startsWith("run:") && it !in wanted }.forEach { cancel(ctx, it) }
         for ((key, trigger) in wanted) {
             // Keep a still-pending interval alarm instead of pushing it forward on every sync.
             val prev = existing[key]

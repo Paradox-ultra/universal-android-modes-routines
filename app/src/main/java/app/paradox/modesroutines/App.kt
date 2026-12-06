@@ -2,6 +2,7 @@ package app.paradox.modesroutines
 
 import android.app.Application
 import android.content.Context
+import app.paradox.modesroutines.background.AlarmRunScheduler
 import app.paradox.modesroutines.background.ModeService
 import app.paradox.modesroutines.background.PermissionMonitor
 import app.paradox.modesroutines.background.TriggerRegistry
@@ -29,6 +30,7 @@ class App : Application() {
             TriggerRegistry.sync(this@App)
             PermissionMonitor.check(this@App)
         }
+        Graph.scope.launch { Graph.engine.recoverRuns("app restart") }
     }
 }
 
@@ -59,13 +61,16 @@ object Graph {
             store = repo, history = repo, vars = repo, performer = performer, modes = modeService,
             contextProvider = AndroidContextProvider(app, runtime, repo) { repo.variables.first().associate { it.name to it.value } },
             names = { names },
+            runs = repo.runStore,
+            scheduler = AlarmRunScheduler(app),
+            onError = { msg, t -> android.util.Log.e("ModesRoutines", msg, t) },
         )
     }
 
     /** Fire-and-forget dispatch from receivers/services; failures are recorded in history by the engine. */
     fun dispatch(event: TriggerEvent): Job = scope.launch {
         val reports = engine.dispatch(event)
-        reports.filter { it.status.name == "FAILED" || it.status.name == "PARTIAL" }.forEach {
+        reports.filter { it.status.name == "FAILED" || it.status.name == "PARTIAL" || it.status.name == "INTERRUPTED" }.forEach {
             if (prefs.failureAlerts) Notifier.alert(app, "fail-${it.routineId}", "Routine \"${it.routineName}\" ${it.status.name.lowercase()}",
                 it.error ?: "Open the app for details")
         }

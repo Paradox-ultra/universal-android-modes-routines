@@ -65,6 +65,26 @@ data class ModeSettingRecordEntity(
 @Entity(tableName = "variables")
 data class VariableEntity(@PrimaryKey val name: String, val value: String, val updatedAt: Long)
 
+/** In-progress routine runs, checkpointed for process-death recovery (schema v2). */
+@Entity(tableName = "active_runs")
+data class ActiveRunEntity(
+    @PrimaryKey val runId: String,
+    val routineId: Long,
+    val status: String,
+    val resumeAt: Long?,
+    val updatedAt: Long,
+    val stateJson: String,
+)
+
+@Dao
+interface ActiveRunDao {
+    @Query("SELECT * FROM active_runs") suspend fun getAll(): List<ActiveRunEntity>
+    @Query("SELECT * FROM active_runs WHERE runId = :id") suspend fun get(id: String): ActiveRunEntity?
+    @Query("SELECT COUNT(*) FROM active_runs") fun observeCount(): Flow<Int>
+    @Upsert suspend fun upsert(e: ActiveRunEntity)
+    @Query("DELETE FROM active_runs WHERE runId = :id") suspend fun delete(id: String)
+}
+
 @Entity(tableName = "permission_states")
 data class PermissionStateEntity(@PrimaryKey val permissionId: String, val granted: Boolean, val lastChecked: Long)
 
@@ -128,8 +148,8 @@ interface PermissionStateDao {
 
 @Database(
     entities = [ModeEntity::class, RoutineEntity::class, ExecutionEntity::class, ModeSettingRecordEntity::class,
-        VariableEntity::class, PermissionStateEntity::class],
-    version = 1,
+        VariableEntity::class, PermissionStateEntity::class, ActiveRunEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -139,10 +159,18 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun modeRecords(): ModeRecordDao
     abstract fun variables(): VariableDao
     abstract fun permissions(): PermissionStateDao
+    abstract fun activeRuns(): ActiveRunDao
 
     companion object {
         /** Add explicit Migration objects here for every schema change. Destructive fallback is intentionally not used. */
-        val MIGRATIONS: Array<androidx.room.migration.Migration> = emptyArray()
+        /** v1 → v2: persistent routine runs. */
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `active_runs` (`runId` TEXT NOT NULL, `routineId` INTEGER NOT NULL, `status` TEXT NOT NULL, `resumeAt` INTEGER, `updatedAt` INTEGER NOT NULL, `stateJson` TEXT NOT NULL, PRIMARY KEY(`runId`))")
+            }
+        }
+
+        val MIGRATIONS: Array<androidx.room.migration.Migration> = arrayOf(MIGRATION_1_2)
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "modes_routines.db")

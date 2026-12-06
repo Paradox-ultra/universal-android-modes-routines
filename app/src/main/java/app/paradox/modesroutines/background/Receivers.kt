@@ -38,6 +38,7 @@ class BootReceiver : BroadcastReceiver() {
         async {
             Graph.modeService.recoverAndReconcile(intent.action?.substringAfterLast('.') ?: "Boot")
             Graph.modeService.restoreNotifications()
+            Graph.scope.launch { Graph.engine.recoverRuns("after ${intent.action?.substringAfterLast('.') ?: "boot"}") }
             TriggerRegistry.sync(context)
             PermissionMonitor.check(context)
             if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON") {
@@ -50,11 +51,14 @@ class BootReceiver : BroadcastReceiver() {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val target = intent.getStringExtra("target") ?: return
-        async {
-            context.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().remove(target).apply()
-            Graph.engine.dispatch(TriggerEvent(EventType.ALARM, mapOf("target" to target)))
-            TriggerRegistry.sync(context) // schedule the next occurrence
+        context.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().remove(target).apply()
+        // Routines may wait for minutes: run them in the app scope, never inside the short goAsync window.
+        if (target.startsWith("run:")) {
+            Graph.scope.launch { Graph.engine.resume(target.removePrefix("run:"), "alarm") }
+            return
         }
+        Graph.dispatch(TriggerEvent(EventType.ALARM, mapOf("target" to target)))
+        async { TriggerRegistry.sync(context) } // schedule the next occurrence
     }
     companion object { const val ACTION = "app.paradox.modesroutines.ALARM" }
 }
