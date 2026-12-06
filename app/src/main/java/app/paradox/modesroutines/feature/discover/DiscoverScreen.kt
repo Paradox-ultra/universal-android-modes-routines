@@ -11,8 +11,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,7 +45,7 @@ fun DiscoverScreen(nav: Nav) {
     fun startReview(json: String) = scope.launch {
         ImportExport.parseRoutine(json).fold(
             onSuccess = { review = json to ImportExport.review(it, Graph.repo.allModes()) },
-            onFailure = { error = "Not a valid routine file: ${it.message?.take(160)}" },
+            onFailure = { error = it.message?.take(200) ?: "Not a valid routine file" },
         )
     }
 
@@ -60,28 +60,29 @@ fun DiscoverScreen(nav: Nav) {
             (query.isBlank() || t.export.name.contains(query, true) || t.export.description.contains(query, true))
     }
 
-    ScreenScaffold("Discover") { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 40.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    ScreenScaffold("Discover", subtitle = "Templates you can review and customise") { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = listPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                OutlinedTextField(query, { query = it }, label = { Text("Search automations") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
+                SoftTextField(query, { query = it }, "Search automations", leading = Icons.Rounded.Search)
+                Spacer(Modifier.height(12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { FilterChip(selected = showFavorites, onClick = { showFavorites = !showFavorites }, label = { Text("★ Saved") }) }
-                    item { FilterChip(selected = category == null, onClick = { category = null }, label = { Text("All") }) }
-                    items(Templates.categories) { c -> FilterChip(selected = category == c, onClick = { category = if (category == c) null else c }, label = { Text(c) }) }
+                    item { PillChip(showFavorites, "Saved", { showFavorites = !showFavorites }, Icons.Rounded.Favorite) }
+                    item { PillChip(category == null, "All", { category = null }) }
+                    items(Templates.categories) { c -> PillChip(category == c, c, { category = if (category == c) null else c }) }
                 }
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { openFile.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import file") }
-                    OutlinedButton(onClick = { paste = true }) { Text("Paste JSON") }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TonalButton("Import file", { openFile.launch(arrayOf("application/json", "text/plain", "*/*")) }, Modifier.weight(1f), icon = Icons.Rounded.FileOpen)
+                    TonalButton("Paste JSON", { paste = true }, Modifier.weight(1f), icon = Icons.Rounded.ContentPaste)
                 }
             }
-            if (visible.isEmpty()) item { Hint("Nothing matches. Community sharing and ratings need a marketplace backend, planned for a later release.") }
+            if (visible.isEmpty()) item { EmptyState(Icons.Rounded.SearchOff, "Nothing matches", "Try another search or category. Community sharing needs a marketplace backend, planned for later.") }
             items(visible, key = { it.id }) { t ->
-                AppCard(onClick = { startReview(AutomationJson.encodeToString(RoutineExport.serializer(), t.export)) }) {
+                SoftCard(onClick = { startReview(AutomationJson.encodeToString(RoutineExport.serializer(), t.export)) }) {
                     Row(verticalAlignment = Alignment.Top) {
+                        IconBadge(categoryIcon(t.category), MaterialTheme.colorScheme.primary, 46.dp)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(t.category, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             Text(t.export.name, style = MaterialTheme.typography.titleMedium)
                             Text(t.export.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -89,12 +90,16 @@ fun DiscoverScreen(nav: Nav) {
                             favorites = if (t.id in favorites) favorites - t.id else favorites + t.id
                             Graph.prefs.favoriteTemplates = favorites
                         }) {
-                            Icon(if (t.id in favorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            Icon(if (t.id in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 if (t.id in favorites) "Remove from saved" else "Save")
                         }
                     }
-                    Text((if (t.export.triggers.isEmpty()) "Manual" else t.export.triggers.joinToString { it.describe() }) +
-                        " → " + t.export.actions.size + " actions", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (t.export.triggers.ifEmpty { null })?.forEach { tr -> StatusPill(tr.describe(), MaterialTheme.colorScheme.primary) }
+                            ?: StatusPill("Run manually", LocalTokens.current.neutral)
+                        StatusPill("${t.export.actions.size} action${if (t.export.actions.size == 1) "" else "s"}", LocalTokens.current.neutral)
+                    }
                 }
             }
         }
@@ -102,8 +107,8 @@ fun DiscoverScreen(nav: Nav) {
 
     if (paste) {
         var text by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { paste = false }, title = { Text("Paste routine JSON") },
-            text = { OutlinedTextField(text, { text = it }, minLines = 6, maxLines = 12, modifier = Modifier.fillMaxWidth()) },
+        AlertDialog(onDismissRequest = { paste = false }, title = { Text("Paste routine JSON") }, shape = MaterialTheme.shapes.extraLarge,
+            text = { SoftTextField(text, { text = it }, "Routine JSON", singleLine = false, minLines = 6) },
             confirmButton = { TextButton(onClick = { paste = false; startReview(text) }) { Text("Review") } },
             dismissButton = { TextButton(onClick = { paste = false }) { Text("Cancel") } })
     }
@@ -120,7 +125,8 @@ fun DiscoverScreen(nav: Nav) {
 /** Shows everything an imported (untrusted) routine would do before anything is saved. */
 @Composable
 fun ImportReviewDialog(r: ImportReview, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Review \"${r.routine.name}\"") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Review \"${r.routine.name}\"") }, shape = MaterialTheme.shapes.extraLarge,
+        icon = { Icon(Icons.Rounded.Shield, null) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Section("Triggers", if (r.triggers.isEmpty()) listOf("Manual only") else r.triggers.map { it.describe() })
@@ -141,4 +147,18 @@ fun ImportReviewDialog(r: ImportReview, onDismiss: () -> Unit, onConfirm: () -> 
 private fun Section(title: String, lines: List<String>) {
     Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
     lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+}
+
+private fun categoryIcon(c: String): ImageVector = when (c) {
+    "Productivity" -> Icons.Rounded.TaskAlt
+    "Battery optimization" -> Icons.Rounded.BatterySaver
+    "Gaming" -> Icons.Rounded.SportsEsports
+    "Education" -> Icons.Rounded.School
+    "Driving" -> Icons.Rounded.DirectionsCar
+    "Sleep" -> Icons.Rounded.Bedtime
+    "Privacy" -> Icons.Rounded.Shield
+    "Connectivity" -> Icons.Rounded.Wifi
+    "Smart home" -> Icons.Rounded.Home
+    "Entertainment" -> Icons.Rounded.Headphones
+    else -> Icons.Rounded.Explore
 }

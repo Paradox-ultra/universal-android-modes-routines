@@ -154,6 +154,16 @@ class ModeStateManagerTest {
         assertEquals(20, dev.values[MEDIA_VOLUME])
     }
 
+    /** Regression (emulator): reconcile treated the DND-forced silent ringer as a manual change. */
+    @Test fun reconcileKeepsRingerSilencedByDnd() = runTest {
+        val dev = androidLikeDevice()
+        val m = ModeStateManager(FakeModeStore(listOf(mode(1, 50, DND to 3, RINGER_MODE to 1))), dev)
+        m.activate(1)
+        assertEquals(ReconcileAction.KEPT, m.reconcile().single { it.key == RINGER_MODE }.action)
+        m.deactivate(1)
+        assertEquals(0, dev.values[DND]); assertEquals(2, dev.values[RINGER_MODE])
+    }
+
     @Test fun unreadableSettingIsNotRestoredBlindly() = runTest {
         val dev = FakeDevice(mapOf(BRIGHTNESS to 70))
         val store = FakeModeStore(listOf(mode(1, 50, BRIGHTNESS to 10)))

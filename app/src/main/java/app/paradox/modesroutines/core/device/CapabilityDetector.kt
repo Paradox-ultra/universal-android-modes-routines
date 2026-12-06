@@ -33,6 +33,10 @@ object CapabilityDetector {
 
     fun deviceInfo() = DeviceInfo(Build.MANUFACTURER, Build.BRAND, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
 
+    /** Live capability of one action type on this device (used by the routine editor). */
+    fun forDescriptor(ctx: Context, d: app.paradox.modesroutines.core.automation.ActionDescriptor): CapabilityRow =
+        actions(ctx).first { it.name == d.displayName }
+
     fun actions(ctx: Context): List<CapabilityRow> = ActionRegistry.all.map { d ->
         val missing = d.permissions.filter { PermissionCenter.isApplicable(it) && !PermissionCenter.isGranted(ctx, it) }
         val (unsupported, why) = when (d.id) {

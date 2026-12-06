@@ -71,7 +71,7 @@ fun RoutinesScreen(nav: Nav) {
                         IconBadge(icon, if (r.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, 48.dp, strong = r.enabled)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(r.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text(r.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                             Text(
                                 (if (r.triggers.isEmpty()) "Run manually" else r.triggers.joinToString(" or ") { it.describe(Graph.names) }) +
                                     " → ${r.actions.size} action${if (r.actions.size == 1) "" else "s"}",
@@ -213,6 +213,9 @@ fun RoutineEditorScreen(nav: Nav, id: Long?, importJson: String?) {
             }
             Spacer(Modifier.height(8.dp))
             Hint("Test runs the real actions on this phone now. Conditions are checked; cooldown is ignored.")
+            TextButton(onClick = {
+                scope.launch { testResult = Graph.engine.run(draft.copy(name = draft.name.ifBlank { "Untitled" }), "Dry run from builder", manual = true, dryRun = true) }
+            }) { Icon(Icons.Rounded.Science, null); Spacer(Modifier.width(6.dp)); Text("Dry run — preview without changing anything") }
             if (id != null) TextButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(top = 8.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = tokens.danger)) {
                 Icon(Icons.Rounded.DeleteOutline, null); Spacer(Modifier.width(6.dp)); Text("Delete routine")
@@ -235,7 +238,7 @@ fun RoutineEditorScreen(nav: Nav, id: Long?, importJson: String?) {
                 }, null, tint = statusColor(r.status))
             },
             confirmButton = { TextButton(onClick = { testResult = null }) { Text("Done") } },
-            title = { Text(r.status.name.lowercase().replaceFirstChar { it.uppercase() }) },
+            title = { Text(if (r.dryRun) "Dry run (simulated)" else r.status.name.lowercase().replaceFirstChar { it.uppercase() }) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { ReportBody(r) } })
     }
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, shape = MaterialTheme.shapes.extraLarge,

@@ -104,6 +104,9 @@ class ModeStateManager(
             when {
                 current == null -> decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.UNREADABLE,
                     "${r.key.label} could not be read; it will not be restored automatically")
+                // Android forces the ringer silent while DND is in alarms-only/total silence: not an external change.
+                r.key == SettingKey.RINGER_MODE && current == 0 && device.read(SettingKey.DND).let { it == 2 || it == 3 } ->
+                    decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.KEPT, "Ringer silenced by Do Not Disturb")
                 !device.matches(r.key, current, r.desiredValue) -> {
                     store.upsertRecord(r.copy(applied = false, previousValue = null))
                     decisions += ReconcileDecision(mode.name, r.key, ReconcileAction.RELEASED,

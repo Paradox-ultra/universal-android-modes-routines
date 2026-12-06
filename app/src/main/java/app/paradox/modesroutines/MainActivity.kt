@@ -94,6 +94,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val theme by Graph.prefs.theme.collectAsStateWithLifecycle()
+            val dark = when (theme) { ThemePref.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme(); ThemePref.DARK -> true; ThemePref.LIGHT -> false }
+            // Keep status/navigation bar icon contrast in sync with the app theme (not just the system theme).
+            DisposableEffect(dark) {
+                val transparent = android.graphics.Color.TRANSPARENT
+                val style = if (dark) androidx.activity.SystemBarStyle.dark(transparent)
+                else androidx.activity.SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
             AppTheme(theme) { AppRoot() }
         }
     }

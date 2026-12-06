@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -133,13 +134,16 @@ fun SoftCard(
 ) {
     val (source, scale) = rememberPressScale()
     val shadow = LocalTokens.current.cardShadow
+    // Translucent tints are composited onto the card surface so the shadow never shows through.
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    val opaque = if (color.alpha < 1f) color.compositeOver(base) else color
     Column(
         modifier
             .fillMaxWidth()
             .scale(if (onClick != null) scale else 1f)
             .then(if (shadow) Modifier.shadow(10.dp, shape, ambientColor = Color(0x14000000), spotColor = Color(0x10000000)) else Modifier)
             .clip(shape)
-            .background(color)
+            .background(opaque)
             .then(if (onClick != null) Modifier.clickable(interactionSource = source, indication = ripple(), role = Role.Button, onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
@@ -370,8 +374,8 @@ fun SettingValueEditor(key: SettingKey, value: Int, onChange: (Int) -> Unit) {
 
 @Composable
 fun softFieldColors() = OutlinedTextFieldDefaults.colors(
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
     unfocusedBorderColor = Color.Transparent,
     focusedBorderColor = MaterialTheme.colorScheme.primary,
 )

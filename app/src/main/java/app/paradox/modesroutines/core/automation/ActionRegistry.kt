@@ -34,7 +34,7 @@ data class ActionDescriptor(
 )
 
 /** Features users commonly expect that ordinary apps cannot perform; shown honestly with alternatives. */
-data class RestrictedFeature(val name: String, val reason: String, val alternative: String)
+data class RestrictedFeature(val name: String, val reason: String, val alternative: String, val panel: SettingsPanel? = null)
 
 object ActionRegistry {
 
@@ -87,7 +87,7 @@ object ActionRegistry {
         ActionDescriptor("deactivate_mode", "Deactivate mode", ActionCategory.AUTOMATION, "Deactivates a mode and restores settings.") { DeactivateModeAction(0) },
         ActionDescriptor("toggle_mode", "Toggle mode", ActionCategory.AUTOMATION, "Switches a mode on or off.") { ToggleModeAction(0) },
         ActionDescriptor("wait", "Wait", ActionCategory.AUTOMATION, "Pauses before the next action (max 6 h).",
-            oemNotes = "Long waits can be interrupted if the system kills the app process.") { WaitAction(30) },
+            oemNotes = "Waits of 10 s or more are saved and resume if Android stops the app; a run resumed far too late is marked interrupted.") { WaitAction(30) },
         ActionDescriptor("branch", "If / else branch", ActionCategory.AUTOMATION, "Runs different actions depending on a condition.") {
             BranchAction(ConditionGroup(children = listOf(ChargingCondition(true))))
         },
@@ -118,12 +118,12 @@ object ActionRegistry {
     }
 
     val restricted: List<RestrictedFeature> = listOf(
-        RestrictedFeature("Toggle Wi-Fi", "Since Android 10, apps cannot turn Wi-Fi on or off.", "Open the Wi-Fi panel (Open system settings › Wi-Fi)."),
-        RestrictedFeature("Toggle Bluetooth", "Since Android 13, apps cannot enable/disable Bluetooth.", "Open Bluetooth settings."),
-        RestrictedFeature("Toggle mobile data", "Requires a privileged system permission.", "Open the Internet panel."),
-        RestrictedFeature("Toggle airplane mode", "Requires WRITE_SECURE_SETTINGS (system/ADB only).", "Open airplane mode settings."),
-        RestrictedFeature("Toggle location", "Requires WRITE_SECURE_SETTINGS.", "Open location settings."),
-        RestrictedFeature("Grayscale / bedtime display", "Requires WRITE_SECURE_SETTINGS; OEM-specific.", "Open display or accessibility settings."),
-        RestrictedFeature("Battery saver on/off", "Requires a privileged permission.", "Open battery saver settings."),
+        RestrictedFeature("Toggle Wi-Fi", "Since Android 10, apps cannot turn Wi-Fi on or off.", "Open the Wi-Fi panel (Open system settings › Wi-Fi).", SettingsPanel.WIFI),
+        RestrictedFeature("Toggle Bluetooth", "Since Android 13, apps cannot enable/disable Bluetooth.", "Open Bluetooth settings.", SettingsPanel.BLUETOOTH),
+        RestrictedFeature("Toggle mobile data", "Requires a privileged system permission.", "Open the Internet panel.", SettingsPanel.INTERNET),
+        RestrictedFeature("Toggle airplane mode", "Requires WRITE_SECURE_SETTINGS (system/ADB only).", "Open airplane mode settings.", SettingsPanel.AIRPLANE),
+        RestrictedFeature("Toggle location", "Requires WRITE_SECURE_SETTINGS.", "Open location settings.", SettingsPanel.LOCATION),
+        RestrictedFeature("Grayscale / bedtime display", "Requires WRITE_SECURE_SETTINGS; OEM-specific.", "Open display or accessibility settings.", SettingsPanel.DISPLAY),
+        RestrictedFeature("Battery saver on/off", "Requires a privileged permission.", "Open battery saver settings.", SettingsPanel.BATTERY),
     )
 }

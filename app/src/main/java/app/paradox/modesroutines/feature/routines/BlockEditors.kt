@@ -8,7 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.rounded.DoNotDisturbAlt
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.paradox.modesroutines.core.automation.*
 import app.paradox.modesroutines.core.common.*
@@ -159,23 +162,55 @@ fun ConditionEditorDialog(initial: Condition?, modes: List<ModeDef>, onDismiss: 
 
 @Composable
 fun ActionPickerDialog(onDismiss: () -> Unit, onPick: (Action) -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val perms = rememberPermissionState()
+    val caps = remember(perms) { app.paradox.modesroutines.core.device.CapabilityDetector.actions(ctx).associateBy { it.name } }
+    val tokens = LocalTokens.current
+    AlertDialog(onDismissRequest = onDismiss, shape = MaterialTheme.shapes.extraLarge,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         title = { Text("Add action") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ActionCategory.entries.forEach { cat ->
-                    SectionLabel(cat.label)
+                    Text(cat.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     ActionRegistry.all.filter { it.category == cat }.forEach { d ->
-                        Column(Modifier.fillMaxWidth().clickable { onPick(d.template()) }.padding(vertical = 8.dp, horizontal = 4.dp)) {
-                            Text(d.displayName, style = MaterialTheme.typography.bodyLarge)
-                            Text(d.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val cap = caps[d.displayName]
+                        val unsupported = cap?.status == CapabilityStatus.UNSUPPORTED
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                                .clickable(enabled = !unsupported) { onPick(d.template()) }.padding(vertical = 8.dp, horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBadge(AppIcons.action(d.template()), if (unsupported) tokens.neutral else MaterialTheme.colorScheme.primary, 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(d.displayName, style = MaterialTheme.typography.bodyLarge,
+                                    color = if (unsupported) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                Text(d.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                when {
+                                    unsupported -> Text("Not supported on this phone: ${cap?.detail}", style = MaterialTheme.typography.labelSmall, color = tokens.danger)
+                                    cap != null && cap.missingPermissions.isNotEmpty() ->
+                                        Text("Needs ${cap.missingPermissions.joinToString()}", style = MaterialTheme.typography.labelSmall, color = tokens.warning)
+                                }
+                            }
                         }
+                    }
+                }
+                Text("Not possible on Android", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+                ActionRegistry.restricted.forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(androidx.compose.material.icons.Icons.Rounded.DoNotDisturbAlt, tokens.neutral, 36.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(r.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        r.panel?.let { panel -> TextButton(onClick = { onPick(OpenSettingsAction(panel)) }) { Text("Use panel") } }
                     }
                 }
             }
         })
 }
-
 @Composable
 fun ActionEditorDialog(
     initial: Action, modes: List<ModeDef>, routines: List<Routine>, isNew: Boolean,
@@ -195,6 +230,7 @@ fun ActionEditorDialog(
             else -> true
         }) {
         d?.let { Hint(it.description + if (it.oemNotes.isNotBlank()) "\n${it.oemNotes}" else "") }
+        d?.let { desc -> MissingPermissionsBanner(desc.permissions) }
         Spacer(Modifier.height(8.dp))
         when (val v = a) {
             is SetSettingAction -> SettingValueEditor(v.key, v.value) { a = v.copy(value = it) }
@@ -225,6 +261,13 @@ fun ActionEditorDialog(
             is SetVariableAction -> {
                 TextInput("Variable name", v.name) { a = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
                 TextInput("Value", v.value) { a = v.copy(value = it) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Secret", style = MaterialTheme.typography.bodyMedium)
+                        Hint("Encrypted on this phone, hidden in history and left out of exports.")
+                    }
+                    SoftSwitch(v.secret, { a = v.copy(secret = it) })
+                }
             }
             is MathAction -> {
                 TextInput("Variable name", v.name) { a = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
@@ -240,6 +283,20 @@ fun ActionEditorDialog(
                 }
                 if (v.method == HttpMethod.POST) TextInput("JSON body", v.body ?: "", singleLine = false) { a = v.copy(body = it) }
                 NumberField("Timeout (s)", v.timeoutSeconds, { a = v.copy(timeoutSeconds = it.coerceIn(1, 60)) })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Allow local network", style = MaterialTheme.typography.bodyMedium)
+                        Hint("Only for your own devices, e.g. a home hub at 192.168.x.x. Loopback and cloud-metadata addresses stay blocked.")
+                    }
+                    SoftSwitch(v.allowLocalNetwork, { a = v.copy(allowLocalNetwork = it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Save response", style = MaterialTheme.typography.bodyMedium)
+                        Hint("Keep the first 4 KB in {http_body}. Off by default so responses with personal data are not stored.")
+                    }
+                    SoftSwitch(v.saveResponse, { a = v.copy(saveResponse = it) })
+                }
                 Hint("Put tokens in Settings › Secrets and reference them as {{secret:name}}. Response is stored in {http_status} and {http_body}.")
             }
             is RunRoutineAction -> DropdownField("Routine", routines, routines.firstOrNull { it.id == v.routineId }, { it.name }, { a = v.copy(routineId = it.id) })
@@ -255,7 +312,7 @@ fun ActionEditorDialog(
 @Composable
 fun EditorDialog(title: String, onDismiss: () -> Unit, onSave: () -> Unit, valid: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss, title = { Text(title) },
+        onDismissRequest = onDismiss, title = { Text(title) }, shape = MaterialTheme.shapes.extraLarge,
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
         confirmButton = { TextButton(onClick = onSave, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -272,8 +329,7 @@ fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Uni
 @Composable
 fun TextInput(label: String, value: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
-    OutlinedTextField(text, { text = it; onChange(it) }, label = { Text(label) }, singleLine = singleLine,
-        minLines = if (singleLine) 1 else 3, modifier = Modifier.fillMaxWidth())
+    SoftTextField(text, { text = it; onChange(it) }, label, singleLine = singleLine, minLines = if (singleLine) 1 else 3)
 }
 
 @Composable
