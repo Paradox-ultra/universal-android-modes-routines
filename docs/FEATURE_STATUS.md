@@ -1,4 +1,6 @@
-# Feature completion report — v0.1.0-alpha
+# Feature completion report — v0.2.0-alpha
+
+Review items: see [REMEDIATION_STATUS.md](REMEDIATION_STATUS.md).
 
 States: **DONE** = implemented and verified (unit tests and/or on the emulator) · **PARTIAL** =
 implemented, limitations documented or not fully verified · **BLOCKED** = platform/external
@@ -46,5 +48,5 @@ constraint · **NOT STARTED**.
 
 See README "Android limitations" and docs/TROUBLESHOOTING.md. Additionally:
 - A mode that sets brightness switches adaptive brightness off and restores it only if the mode also manages "Adaptive brightness".
-- Waits longer than a few minutes can be cut short if Android kills the process.
-- Variables and HTTP response bodies are stored unencrypted in the app database (secrets are encrypted).
+- Waits survive Android stopping the app; a wait resumed more than 30 minutes late is marked Interrupted.
+- Ordinary variables are stored unencrypted; mark a variable secret to encrypt it.

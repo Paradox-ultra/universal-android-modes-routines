@@ -1,6 +1,6 @@
 # Building
 
-## Toolchain (as used for v0.1.0-alpha)
+## Toolchain (as used for v0.2.0-alpha)
 
 | Item | Version |
 |---|---|
@@ -28,7 +28,7 @@ On Windows use `gradlew.bat`. Create `local.properties` with `sdk.dir=…` or se
 
 ## Release builds
 
-`./gradlew assembleRelease` produces an **unsigned** APK. Signing credentials are owned by the
+`./gradlew assembleRelease` produces an **unsigned** APK unless a key is configured (see [RELEASING.md](RELEASING.md)). Signing credentials are owned by the
 project maintainer and must be supplied outside the repository (Android Studio signing config,
 or CI secrets). Never commit a keystore or passwords.
 

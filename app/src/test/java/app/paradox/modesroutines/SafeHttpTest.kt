@@ -93,6 +93,11 @@ class SafeHttpTest {
         }
         redirect("/to-metadata", "http://metadata.test/latest")
         redirect("/loop", "/loop")
+        server.createContext("/307") { ex -> ex.responseHeaders.add("Location", "http://localhost:$port/b"); ex.sendResponseHeaders(307, -1); ex.close() }
+        server.createContext("/drip") { ex ->
+            ex.sendResponseHeaders(200, 0)
+            runCatching { ex.responseBody.use { o -> repeat(40) { o.write(97); o.flush(); Thread.sleep(100) } } }
+        }
         redirect("/to-other-host", "http://localhost:$port/b")
         server.createContext("/b") { ex ->
             lastAuthAtB = ex.requestHeaders.getFirst("Authorization")
@@ -137,6 +142,19 @@ class SafeHttpTest {
         val r = get("/to-other-host", mapOf("Authorization" to "Bearer secret-token"))
         assertTrue(r is HttpOutcome.Response && r.code == 200 && r.redirects == 1)
         assertNull(lastAuthAtB)
+    }
+
+    @Test fun postBodyIsNotForwardedToAnotherHost() {
+        val r = client.execute(HttpRequestSpec("POST", "http://127.0.0.1:$port/307", emptyMap(), "secret", 5_000, false))
+        assertTrue(r.toString(), r is HttpOutcome.Blocked)
+        assertEquals("unset", lastAuthAtB) // /b was never reached
+    }
+
+    @Test fun slowResponseCannotOutlastTheTotalTimeout() {
+        val start = System.currentTimeMillis()
+        val r = client.execute(HttpRequestSpec("GET", "http://127.0.0.1:$port/drip", emptyMap(), null, 800, false))
+        assertTrue(r.toString(), r is HttpOutcome.NetworkError)
+        assertTrue(System.currentTimeMillis() - start < 2_500)
     }
 
     @Test fun responseBodyIsCapped() {

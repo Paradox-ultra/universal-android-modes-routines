@@ -61,7 +61,7 @@ fun HomeScreen(nav: Nav) {
     val enabledRoutines = routines.filter { it.enabled }
     val dayAgo = System.currentTimeMillis() - 86_400_000
     val last24 = executions.filter { it.report.startTime > dayAgo && it.report.status != ExecStatus.SKIPPED }
-    val failures = last24.filter { it.report.status == ExecStatus.FAILED || it.report.status == ExecStatus.PARTIAL }
+    val failures = last24.filter { it.report.status in setOf(ExecStatus.FAILED, ExecStatus.PARTIAL, ExecStatus.INTERRUPTED) }
     val blocked = enabledRoutines.mapNotNull { r ->
         val missing = r.requiredPermissions().filter { perms[it] == false }
         if (missing.isEmpty()) null else r to missing

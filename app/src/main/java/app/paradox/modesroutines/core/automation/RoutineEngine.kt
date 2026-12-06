@@ -354,8 +354,14 @@ class RoutineEngine(
             is DeactivateModeAction -> modeStep(a, st, modes.deactivate(a.modeId, reason, st.chainDepth + 1))
             is ToggleModeAction -> modeStep(a, st, modes.toggle(a.modeId, reason, st.chainDepth + 1))
             is SetVariableAction -> {
-                if (a.secret) vars.setSecret(a.name, a.value) else vars.set(a.name, a.value)
-                log(st, a, StepStatus.SUCCESS, if (a.secret) "Stored (encrypted)" else "Stored")
+                try {
+                    if (a.secret) vars.setSecret(a.name, a.value) else vars.set(a.name, a.value)
+                    log(st, a, StepStatus.SUCCESS, if (a.secret) "Stored (encrypted)" else "Stored")
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    log(st, a, StepStatus.FAILED, e.message ?: "Could not store the variable", "Edit this action and enter the value again")
+                }
             }
             is MathAction -> {
                 val cur = vars.get(a.name)?.toDoubleOrNull() ?: 0.0

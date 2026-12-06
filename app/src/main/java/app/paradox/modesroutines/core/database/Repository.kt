@@ -73,7 +73,11 @@ class Repository(private val db: AppDatabase, private val clock: () -> Long = Sy
     override suspend fun deleteRecords(modeId: Long) = db.modeRecords().deleteFor(modeId)
 
     // ---- Routines
-    suspend fun saveRoutine(r: Routine): Long {
+    /** Moves secret literals out of actions before they reach the database (set by the app graph). */
+    var sealSecrets: (Routine) -> Routine = { it }
+
+    suspend fun saveRoutine(routine: Routine): Long {
+        val r = sealSecrets(routine)
         val now = clock()
         val e = RoutineEntity(
             id = r.id, name = r.name, description = r.description, enabled = r.enabled,

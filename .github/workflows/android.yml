@@ -23,8 +23,8 @@ jobs:
         run: ./gradlew testDebugUnitTest --stacktrace
       - name: Lint
         run: ./gradlew lintDebug
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Build debug, minified and test APKs
+        run: ./gradlew assembleDebug assembleQa assembleDebugAndroidTest
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

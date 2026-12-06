@@ -260,7 +260,8 @@ fun ActionEditorDialog(
             }
             is SetVariableAction -> {
                 TextInput("Variable name", v.name) { a = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
-                TextInput("Value", v.value) { a = v.copy(value = it) }
+                val stored = v.secret && Redactor.isSealed(v.value)
+                TextInput(if (stored) "Value (stored; type to replace)" else "Value", if (stored) "" else v.value) { a = v.copy(value = it) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Secret", style = MaterialTheme.typography.bodyMedium)

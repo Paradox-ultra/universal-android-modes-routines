@@ -7,7 +7,7 @@ API/feature checks (not manufacturer names). This file records what has actually
 
 | Device | Android | Build | Result |
 |---|---|---|---|
-| Android Emulator `sdk_gphone64_x86_64` (Medium Phone AVD) | 17 (API 37) | v0.1.0-alpha debug | Install, launch, navigation, mode create/activate/deactivate with exact restore, template import → routine, background charger trigger, reboot recovery (see TESTING.md) |
+| Android Emulator `sdk_gphone64_x86_64` (Medium Phone AVD) | 17 (API 37) | v0.2.0-alpha debug and minified | Install, launch, navigation, mode create/activate/deactivate with exact restore, template import → routine, background charger trigger, reboot recovery (see TESTING.md) |
 
 **No physical device has been tested yet.** Priority targets for the next round:
 Xiaomi/Redmi/POCO (HyperOS), OnePlus (OxygenOS), Pixel, Motorola, vivo/iQOO, OPPO/Realme, Nothing.

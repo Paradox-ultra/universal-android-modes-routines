@@ -14,6 +14,7 @@ import app.paradox.modesroutines.core.automation.VariableStore
 import app.paradox.modesroutines.core.automation.HistoryStore
 import app.paradox.modesroutines.core.automation.ExecutionReport
 import app.paradox.modesroutines.core.automation.Redactor
+import app.paradox.modesroutines.core.common.Routine
 import app.paradox.modesroutines.core.database.AppDatabase
 import app.paradox.modesroutines.core.database.Repository
 import app.paradox.modesroutines.core.device.*
@@ -34,6 +35,7 @@ class App : Application() {
             TriggerRegistry.sync(this@App)
             PermissionMonitor.check(this@App)
         }
+        Graph.scope.launch { Graph.sweepSecrets() }
         Graph.scope.launch { Graph.engine.recoverRuns("app restart") }
     }
 }
@@ -50,7 +52,7 @@ object Graph {
     fun init(context: Context) { app = context.applicationContext }
 
     val db by lazy { AppDatabase.create(app) }
-    val repo by lazy { Repository(db) }
+    val repo by lazy { Repository(db).also { it.sealSecrets = ::sealSecrets } }
     val runtime by lazy { RuntimeState(app) }
     val prefs by lazy { AppPrefs(app) }
     val secrets by lazy { SecretStore(app) }
@@ -60,13 +62,35 @@ object Graph {
     val names by lazy { CachedNames(repo) }
     val performer by lazy { AndroidActionPerformer(app, settingsDevice, secrets) }
 
+    /** Encrypts secret values typed into actions; the routine keeps only a reference. */
+    fun sealSecrets(r: Routine): Routine {
+        val seal = { v: String ->
+            val name = SecretStore.ACTION_PREFIX + java.util.UUID.randomUUID()
+            secrets.put(name, v)
+            "{{secret:$name}}"
+        }
+        return r.copy(actions = Redactor.sealSecrets(r.actions, seal), elseActions = Redactor.sealSecrets(r.elseActions, seal))
+    }
+
+    /** Seals routines saved by older builds and drops encrypted values nothing refers to any more. */
+    suspend fun sweepSecrets() {
+        repo.allRoutines().forEach { r -> val sealed = sealSecrets(r); if (sealed != r) repo.saveRoutine(sealed) }
+        val used = repo.allRoutines().toString() + repo.runStore.all().toString()
+        secrets.actionSecretNames().filter { it !in used }.forEach { secrets.delete(it) }
+    }
+
     /** Plain variables in Room; secret variables Keystore-encrypted in [SecretStore]. */
     val variables: VariableStore by lazy {
         object : VariableStore {
             override suspend fun get(name: String) = secrets.get(SecretStore.VAR_PREFIX + name) ?: repo.get(name)
-            override suspend fun set(name: String, value: String) = repo.set(name, value)
+            override suspend fun set(name: String, value: String) {
+                // A variable that is already secret stays secret.
+                if (secrets.get(SecretStore.VAR_PREFIX + name) != null) secrets.put(SecretStore.VAR_PREFIX + name, value) else repo.set(name, value)
+            }
             override suspend fun setSecret(name: String, value: String) {
-                secrets.put(SecretStore.VAR_PREFIX + name, value); repo.deleteVariable(name)
+                val plain = if (Redactor.isSealed(value)) secrets.resolve(value).first else value
+                require(!plain.isNullOrBlank()) { "Secret value is missing" }
+                secrets.put(SecretStore.VAR_PREFIX + name, plain); repo.deleteVariable(name)
             }
         }
     }

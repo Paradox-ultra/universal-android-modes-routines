@@ -185,12 +185,18 @@ class SafeHttpClient(
                     }
                     url = next
                     if (code == 303 || ((code == 301 || code == 302) && method == "POST")) { method = "GET"; body = null }
+                    // 307/308 repeat the POST: the body may hold secrets, so it never goes to a different host.
+                    if (method == "POST" && !URI(next).host.equals(URI(req.url).host, ignoreCase = true)) {
+                        return HttpOutcome.Blocked("Redirect would send the request body to a different host")
+                    }
                     continue
                 }
                 val stream = if (code >= 400) conn.errorStream else conn.inputStream
                 val text = stream?.use { s ->
                     val buf = ByteArray(maxBody); var n = 0
-                    while (n < maxBody) { val r = s.read(buf, n, maxBody - n); if (r < 0) break; n += r }
+                    while (n < maxBody) {
+                        if (System.currentTimeMillis() > deadline) return HttpOutcome.NetworkError("Request timed out")
+                        val r = s.read(buf, n, maxBody - n); if (r < 0) break; n += r }
                     String(buf, 0, n, Charsets.UTF_8)
                 } ?: ""
                 return HttpOutcome.Response(code, text, url, redirects)

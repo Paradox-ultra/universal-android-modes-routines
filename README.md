@@ -4,7 +4,7 @@ A privacy-first, open-source automation app for **non-Samsung Android phones** (
 OnePlus, OPPO/Realme, vivo/iQOO, Motorola, Nothing, ASUS, Sony, Lenovo…) inspired by Samsung's
 Modes and Routines. It uses standard Android APIs only — no root, no Shizuku, no account, no cloud.
 
-**Status: alpha (v0.1.0-alpha).** Core engine, modes and routine builder are implemented and
+**Status: alpha (v0.2.0-alpha).** Core engine, modes and routine builder are implemented and
 unit-tested; verified on an Android 17 emulator only. Not yet tested on physical devices.
 
 ## What it does
@@ -61,7 +61,7 @@ needs them. See [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/PERMISSIONS.md](doc
 ## Documentation
 
 [Product requirements](docs/PRODUCT_REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Database schema](docs/DATABASE.md) · [Compatibility](docs/COMPATIBILITY.md) ·
-[Testing](docs/TESTING.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Feature status](docs/FEATURE_STATUS.md)
+[Testing](docs/TESTING.md) · [Device test plan](docs/DEVICE_TEST_PLAN.md) · [Releasing](docs/RELEASING.md) · [Review status](docs/REMEDIATION_STATUS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Feature status](docs/FEATURE_STATUS.md)
 
 ## Contributing & bugs
 

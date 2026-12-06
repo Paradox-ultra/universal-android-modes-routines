@@ -205,6 +205,7 @@ fun RoutineEditorScreen(nav: Nav, id: Long?, importJson: String?) {
                 TonalButton(if (testing) "Running…" else "Test now", {
                     testing = true
                     scope.launch {
+                        draft = Graph.sealSecrets(draft) // an in-progress run is persisted: never with plain secrets
                         testResult = Graph.engine.run(draft.copy(name = draft.name.ifBlank { "Untitled" }), "Test from builder", manual = true)
                         testing = false
                     }

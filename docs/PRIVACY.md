@@ -11,10 +11,13 @@ Modes & Routines is local-first.
   only the posting app's package name.
 - **Location** permission is used only because Android hides the Wi-Fi network name without it.
   The app never requests a GPS position and stores no location history.
+- **Network protections:** requests to the phone itself, cloud-metadata and other reserved addresses are blocked; your local network is reachable only for actions where you allow it. Redirects are re-checked. Remaining risk: a malicious DNS server that changes its answer between the check and the connection.
 - **Network:** the app only connects to the internet when an HTTP action you created runs, and
   only to the URL you entered.
-- **Secrets** for HTTP actions are encrypted with an Android Keystore key and are excluded from
-  exports and backups.
+- **Secrets** and secret variables are encrypted with an Android Keystore key, masked in history and
+  excluded from exports and backups. Secrets are sent only over https. Ordinary variables are not
+  encrypted. If the key is lost, secrets must be entered again.
+- **Plain http** is permitted for requests you create (many home devices need it), never with secrets.
 - **Backups:** Android cloud backup is disabled for app data. "Export backup" writes a JSON file
   (modes and routines only) to a location you choose.
 - **Imports** are treated as untrusted: before anything is saved you see every trigger, action,

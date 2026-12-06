@@ -22,6 +22,22 @@ object Redactor {
             suggestedFix = s.suggestedFix?.let { redact(it, secrets) }) },
     )
 
+    /** True if [value] is a reference created by [sealSecrets] rather than a literal. */
+    fun isSealed(value: String) = value.startsWith("{{secret:act-")
+
+    /**
+     * Replaces literal secret values in actions with a reference returned by [seal], so routine
+     * definitions and persisted runs in the database never contain the plain value.
+     */
+    fun sealSecrets(actions: List<Action>, seal: (String) -> String): List<Action> = actions.map { a ->
+        when (a) {
+            is SetVariableAction -> if (a.secret && a.value.isNotBlank() && !isSealed(a.value)) a.copy(value = seal(a.value)) else a
+            is BranchAction -> a.copy(thenActions = sealSecrets(a.thenActions, seal), elseActions = sealSecrets(a.elseActions, seal))
+            is RepeatAction -> a.copy(actions = sealSecrets(a.actions, seal))
+            else -> a
+        }
+    }
+
     /** Removes secret variable values from actions before export/backup. */
     fun stripSecrets(actions: List<Action>): List<Action> = actions.map { a ->
         when (a) {

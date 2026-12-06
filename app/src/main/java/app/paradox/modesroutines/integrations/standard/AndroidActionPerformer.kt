@@ -103,7 +103,8 @@ class AndroidActionPerformer(
     private suspend fun http(a: HttpAction, vars: VariableStore): ActionResult {
         val usesSecrets = SecretStore.PLACEHOLDER.containsMatchIn(a.url) || a.headers.values.any { SecretStore.PLACEHOLDER.containsMatchIn(it) } ||
             (a.body?.let { SecretStore.PLACEHOLDER.containsMatchIn(it) } == true)
-        if (usesSecrets && !a.url.trim().startsWith("https://", ignoreCase = true)) {
+        val usesSecretVars = secrets.secretVariableNames().any { n -> "{$n}" in a.url || a.body?.contains("{$n}") == true }
+        if ((usesSecrets || usesSecretVars) && !a.url.trim().startsWith("https://", ignoreCase = true)) {
             return ActionResult.Failure("Secrets are only sent over https; this request uses plain http", "Change the URL to https://")
         }
         val (url, missingInUrl) = secrets.resolve(interpolate(a.url, vars))
@@ -114,7 +115,8 @@ class AndroidActionPerformer(
             if (resolved == null) return ActionResult.Failure("Secret \"$missing\" is not stored", "Add it in Settings › Secrets")
             headers[k] = resolved
         }
-        val body = a.body?.let { secrets.resolve(interpolate(it, vars)).first }
+        val (body, missingInBody) = a.body?.let { secrets.resolve(interpolate(it, vars)) } ?: (null to null)
+        if (missingInBody != null) return ActionResult.Failure("Secret \"$missingInBody\" is not stored", "Add it in Settings › Secrets")
         // Only idempotent GET requests may be retried automatically; a POST/webhook is never repeated.
         val retryable = a.method == HttpMethod.GET
         val outcome = withContext(Dispatchers.IO) {
