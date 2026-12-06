@@ -2,6 +2,7 @@ package app.paradox.modesroutines.core.permissions
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -73,6 +74,23 @@ object PermissionCenter {
         }
         return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+
+    /** Android won't show the dialog again: it was shown before and no rationale is offered any more. */
+    fun dialogExhausted(askedBefore: Boolean, showsRationale: Boolean) = askedBefore && !showsRationale
+
+    fun openSettings(ctx: Context, p: AppPermission) {
+        runCatching { ctx.startActivity(settingsIntent(ctx, p)) }.onFailure {
+            // Some manufacturers remove individual settings pages; the app's own page always exists.
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    /** Android 13+ can block notification access for apps installed outside a store until the user allows it. */
+    fun isRestricted(ctx: Context, p: AppPermission): Boolean = p == AppPermission.NOTIFICATION_LISTENER && Build.VERSION.SDK_INT >= 33 && !isGranted(ctx, p) &&
+        runCatching {
+            val mode = ctx.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow("android:access_restricted_settings", ctx.applicationInfo.uid, ctx.packageName)
+            mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED
+        }.getOrDefault(false)
 
     fun snapshot(ctx: Context): Map<AppPermission, Boolean> =
         AppPermission.entries.filter { isApplicable(it) }.associateWith { isGranted(ctx, it) }

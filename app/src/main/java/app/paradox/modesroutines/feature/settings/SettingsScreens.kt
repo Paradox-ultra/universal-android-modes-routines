@@ -16,7 +16,9 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -50,7 +52,7 @@ import java.util.Date
 private fun screenColumn(pad: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.padding(pad).verticalScroll(rememberScrollState())
-            .padding(horizontal = ScreenPadding).padding(bottom = LocalBottomBarSpace.current + 24.dp),
+            .padding(horizontal = ScreenPadding).padding(bottom = 24.dp),
         content = content,
     )
 }
@@ -85,53 +87,48 @@ fun SettingsScreen(nav: Nav) {
     val missing = perms.count { !it.value }
     ScreenScaffold("Settings") { pad ->
         screenColumn(pad) {
+            SectionHeader("Permissions and access")
+            GroupCard(rows = listOf(
+                { ListRow("Review setup and permissions", "Choose features and turn on the access they need", Icons.Rounded.Checklist, onClick = { nav.go(Route.Setup) }) },
+                { ListRow("All permissions", if (missing == 0) "All allowed" else "$missing not allowed", Icons.Rounded.VerifiedUser, onClick = { nav.go(Route.Permissions) }) },
+            ))
+            SectionHeader("Battery and background")
+            GroupCard(rows = listOf(
+                { ListRow("Background reliability", "Battery limits and how routines are started", Icons.Rounded.BatteryChargingFull, onClick = { nav.go(Route.Engine) }) },
+                { ListRow("What works on this phone", "Supported and restricted features", Icons.Rounded.PhoneAndroid, onClick = { nav.go(Route.Capabilities) }) },
+            ))
             SectionHeader("Appearance")
-            SoftCard(padding = PaddingValues(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Triple(ThemePref.SYSTEM, "System", Icons.Rounded.BrightnessAuto), Triple(ThemePref.LIGHT, "Light", Icons.Rounded.LightMode),
-                        Triple(ThemePref.DARK, "Dark", Icons.Rounded.DarkMode)).forEach { (t, label, icon) ->
-                        PillChip(theme == t, label, { Graph.prefs.setTheme(t) }, icon)
-                    }
+            GroupCard(dividerInset = 16.dp, rows = listOf(ThemePref.SYSTEM to "Same as phone", ThemePref.LIGHT to "Light", ThemePref.DARK to "Dark").map { (t, label) -> @Composable {
+                Row(Modifier.fillMaxWidth().selectable(theme == t, role = Role.RadioButton) { Graph.prefs.setTheme(t) }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    RadioButton(theme == t, null)
                 }
-            }
-            SectionHeader("Automation")
+            } })
+            SectionHeader("Dashboard")
+            GroupCard(rows = listOf { ListRow("Arrange Home", "Reorder or hide sections", Icons.Rounded.Dashboard, onClick = { nav.go(Route.Dashboard) }) })
+            SectionHeader("Variables and secrets")
             GroupCard(rows = listOf(
-                { ListRow("Permission Center", if (missing == 0) "Everything granted" else "$missing not granted · asked only when needed",
-                    Icons.Rounded.VerifiedUser, if (missing == 0) tokens.success else cs.primary, onClick = { nav.go(Route.Permissions) }) },
-                { ListRow("History & diagnostics", "Every run, why it failed and how to fix it", Icons.Rounded.History, cs.primary, onClick = { nav.go(Route.History) }) },
-                { ListRow("Battery & engine health", "How triggers are detected, background limits", Icons.Rounded.MonitorHeart, cs.primary, onClick = { nav.go(Route.Engine) }) },
-                { ListRow("Device compatibility", "What this phone supports", Icons.Rounded.PhoneAndroid, cs.primary, onClick = { nav.go(Route.Capabilities) }) },
+                { ListRow("Variables", "Values saved by routines", Icons.Rounded.DataObject, onClick = { nav.go(Route.Variables) }) },
+                { ListRow("Secrets", "Encrypted passwords and keys for web requests", Icons.Rounded.Key, onClick = { nav.go(Route.Secrets) }) },
             ))
-            Spacer(Modifier.height(12.dp))
+            SectionHeader("History and diagnostics")
             GroupCard(rows = listOf(
-                { ListRow("Variables", "Values stored by routines", Icons.Rounded.DataObject, cs.primary, onClick = { nav.go(Route.Variables) }) },
-                { ListRow("Secrets", "Encrypted tokens for web requests", Icons.Rounded.Key, cs.primary, onClick = { nav.go(Route.Secrets) }) },
-                { ListRow("Advanced", "Shizuku, ADB and root status", Icons.Rounded.Terminal, cs.primary, onClick = { nav.go(Route.Advanced) }) },
-                { ListRow("Failure alerts", "Notify when a routine fails in the background", Icons.Rounded.NotificationImportant, cs.primary, chevron = false,
-                    trailing = { SoftSwitch(alerts, { alerts = it; Graph.prefs.failureAlerts = it }) }) },
+                { ListRow("History", "What ran, and why something failed", Icons.Rounded.History, onClick = { nav.go(Route.History) }) },
+                { ToggleRow("Failure alerts", "Notify me when a routine fails", Icons.Rounded.NotificationImportant, alerts) { alerts = it; Graph.prefs.failureAlerts = it } },
+                { ListRow("Advanced", "Shizuku, ADB and root", Icons.Rounded.Terminal, onClick = { nav.go(Route.Advanced) }) },
             ))
-            SectionHeader("Personalise")
+            SectionHeader("Backup and restore")
             GroupCard(rows = listOf(
-                { ListRow("Arrange dashboard", "Reorder or hide Home sections", Icons.Rounded.Dashboard, cs.primary, onClick = { nav.go(Route.Dashboard) }) },
+                { ListRow("Back up", "Modes and routines only, never secrets or history", Icons.Rounded.Upload, onClick = { exportLauncher.launch("modes-routines-backup.json") }) },
+                { ListRow("Restore", "Adds to what you have; routines start turned off", Icons.Rounded.Download, onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }) },
             ))
-            SectionHeader("Backup")
-            SoftCard {
-                Text("Modes and routines only — never secrets, history or notification content.", style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TonalButton("Export", { exportLauncher.launch("modes-routines-backup.json") }, Modifier.weight(1f), icon = Icons.Rounded.Upload)
-                    TonalButton("Restore", { importLauncher.launch(arrayOf("application/json", "*/*")) }, Modifier.weight(1f), icon = Icons.Rounded.Download)
-                }
-            }
-            SectionHeader("About")
-            GroupCard(rows = listOf(
-                { ListRow("Privacy", "Local-first: what's stored and what never leaves the phone", Icons.Rounded.Lock, cs.primary, onClick = { nav.go(Route.Privacy) }) },
-            ))
+            SectionHeader("Privacy and about")
             val pkg = remember { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }
-            Spacer(Modifier.height(16.dp))
-            Text("Modes & Routines ${pkg.versionName}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            GroupCard(rows = listOf(
+                { ListRow("Privacy", "What's stored and what never leaves your phone", Icons.Rounded.Lock, onClick = { nav.go(Route.Privacy) }) },
+                { ListRow("About", "Version ${pkg.versionName}", Icons.Rounded.Info) },
+            ))
         }
     }
 
@@ -169,7 +166,7 @@ fun PermissionCenterScreen(nav: Nav) {
     val routines by Graph.repo.routines.collectAsStateWithLifecycle(emptyList())
     val modes by Graph.repo.modes.collectAsStateWithLifecycle(emptyList())
     val tokens = LocalTokens.current
-    ScreenScaffold("Permission Center", onBack = { nav.back() }) { pad ->
+    ScreenScaffold("All permissions", onBack = { nav.back() }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = listPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Hint("Nothing is requested at install. Grant access only for features you use; you can revoke it any time in Android settings.") }
             items(AppPermission.entries.filter { PermissionCenter.isApplicable(it) }) { p ->
@@ -185,7 +182,7 @@ fun PermissionCenterScreen(nav: Nav) {
                             Text(p.title, style = MaterialTheme.typography.titleMedium)
                             Text(if (granted) "Allowed" else "Not allowed", style = MaterialTheme.typography.labelMedium, color = tint)
                         }
-                        if (granted) TextButton(onClick = { runCatching { ctx.startActivity(PermissionCenter.settingsIntent(ctx, p)) } }) { Text("Manage") }
+                        if (granted) TextButton(onClick = { PermissionCenter.openSettings(ctx, p) }) { Text("Manage") }
                         else PrimaryButton("Allow", { request(p) })
                     }
                     Spacer(Modifier.height(10.dp))
@@ -211,7 +208,7 @@ fun CapabilitiesScreen(nav: Nav) {
     val info = remember { CapabilityDetector.deviceInfo() }
     val rows = remember(perms) { CapabilityDetector.actions(ctx) + CapabilityDetector.triggers(ctx) + CapabilityDetector.integrations(ctx) }
     val tokens = LocalTokens.current
-    ScreenScaffold("Compatibility", onBack = { nav.back() }) { pad ->
+    ScreenScaffold("What works on this phone", onBack = { nav.back() }) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = listPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 SoftCard {
@@ -247,16 +244,6 @@ fun CapabilitiesScreen(nav: Nav) {
 }
 
 @Composable
-private fun statusIcon(s: ExecStatus): ImageVector = when (s) {
-    ExecStatus.SUCCESS -> Icons.Rounded.CheckCircle
-    ExecStatus.FAILED -> Icons.Rounded.ErrorOutline
-    ExecStatus.PARTIAL -> Icons.Rounded.WarningAmber
-    ExecStatus.INTERRUPTED -> Icons.Rounded.PauseCircle
-    ExecStatus.CANCELLED -> Icons.Rounded.Cancel
-    ExecStatus.SKIPPED -> Icons.Rounded.RemoveCircleOutline
-}
-
-@Composable
 fun HistoryScreen(nav: Nav) {
     val rows by remember { Graph.repo.recentExecutions(500) }.collectAsStateWithLifecycle(emptyList())
     var filter by remember { mutableStateOf("All") }
@@ -280,11 +267,11 @@ fun HistoryScreen(nav: Nav) {
                 val c = statusColor(e.report.status)
                 SoftCard(onClick = { nav.go(Route.Execution(e.id)) }, padding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconBadge(statusIcon(e.report.status), c, 40.dp)
+                        IconBadge(e.report.status.icon(), c, 40.dp)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(e.report.routineName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                            Text(e.report.trigger, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            Text("${e.report.status.label()} · ${e.report.trigger}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             e.report.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c, maxLines = 2) }
                         }
                         Text(relativeTime(e.report.startTime), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -311,13 +298,13 @@ fun ExecutionDetailScreen(nav: Nav, id: Long) {
         val r = row?.report ?: return@ScreenScaffold
         screenColumn(pad) {
             val c = statusColor(r.status)
-            SoftCard(color = c.copy(alpha = if (tokens.isDark) 0.18f else 0.10f)) {
+            SoftCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(statusIcon(r.status), c, 52.dp, strong = true)
+                    IconBadge(r.status.icon(), c)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(r.routineName, style = MaterialTheme.typography.titleLarge)
-                        Text(r.status.name.lowercase().replaceFirstChar { it.uppercase() } +
+                        Text(r.status.label() +
                             (if (r.interruptions > 0) " · resumed ${r.interruptions}×" else ""), color = c, style = MaterialTheme.typography.labelLarge)
                     }
                 }
@@ -329,7 +316,7 @@ fun ExecutionDetailScreen(nav: Nav, id: Long) {
             val events = buildList {
                 add(Triple(Icons.Rounded.Bolt, cs.primary, "Trigger" to r.trigger))
                 r.conditionTrace.forEach { add(Triple(Icons.Rounded.FilterAlt, if (it.startsWith("✓")) tokens.success else tokens.danger, "Condition" to it)) }
-                if (r.routineId != null && r.branch != "NONE") add(Triple(Icons.Rounded.AltRoute, cs.tertiary, "Branch" to if (r.branch == "THEN") "Conditions met → Then" else "Conditions not met → Else"))
+                if (r.routineId != null && r.branch != "NONE") add(Triple(Icons.Rounded.AltRoute, cs.primary, "Branch" to if (r.branch == "THEN") "Then" else "Otherwise"))
                 r.steps.forEach { s ->
                     val (ic, col) = when (s.status) {
                         StepStatus.SUCCESS -> Icons.Rounded.CheckCircle to tokens.success
@@ -340,7 +327,7 @@ fun ExecutionDetailScreen(nav: Nav, id: Long) {
                     val detail = s.message + (if (s.attempts > 1) " · ${s.attempts} attempts" else "") + (s.suggestedFix?.let { "\nFix: $it" } ?: "")
                     add(Triple(ic, col, s.action to detail))
                 }
-                add(Triple(statusIcon(r.status), c, "Outcome" to (r.error ?: r.status.name.lowercase().replaceFirstChar { it.uppercase() })))
+                add(Triple(r.status.icon(), c, "Outcome" to (r.error ?: r.status.label())))
             }
             val rail = cs.outlineVariant
             events.forEachIndexed { i, (icon, color, text) ->
@@ -357,7 +344,7 @@ fun ExecutionDetailScreen(nav: Nav, id: Long) {
             }
             Spacer(Modifier.height(8.dp))
             GroupCard(rows = listOf({
-                ListRow("Developer diagnostics", "Show the raw (redacted) JSON", Icons.Rounded.Code, cs.primary, chevron = false,
+                ListRow("Developer diagnostics", "Show the raw (redacted) JSON", Icons.Rounded.Code, cs.primary,
                     trailing = { SoftSwitch(dev, { dev = it; Graph.prefs.developerMode = it }) })
             }))
             if (dev) {
@@ -384,21 +371,21 @@ fun EngineHealthScreen(nav: Nav) {
     val battOk = perms[AppPermission.BATTERY_UNRESTRICTED] == true
     val needService = TriggerRegistry.listenerTriggerCount > 0
     val serviceRunning = TriggerService.isRunning(ctx)
-    ScreenScaffold("Engine health", onBack = { nav.back() }) { pad ->
+    ScreenScaffold("Background reliability", onBack = { nav.back() }) { pad ->
         screenColumn(pad) {
             GroupCard(rows = listOf(
                 { ListRow("Listener service",
                     when { !needService -> "Not needed — no screen, charger, battery, headset or Wi-Fi triggers"
                         serviceRunning -> "Running for ${TriggerRegistry.listenerTriggerCount} trigger(s)"
                         else -> "Needed but not running" + (TriggerRegistry.serviceStartError?.let { " · $it" } ?: "") },
-                    Icons.Rounded.Sensors, if (!needService || serviceRunning) tokens.success else tokens.danger, chevron = false) },
+                    Icons.Rounded.Sensors, if (!needService || serviceRunning) tokens.success else tokens.danger) },
                 { ListRow("Routines in progress", if (inProgress == 0) "None" else "$inProgress run(s) saved and resumable after a restart",
-                    Icons.Rounded.PendingActions, cs.primary, chevron = false) },
+                    Icons.Rounded.PendingActions, cs.primary) },
                 { ListRow("Scheduled alarms", "${alarms.size}" + (alarms.values.minOrNull()?.let {
                     " · next ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))}" } ?: ""),
-                    Icons.Rounded.Alarm, cs.primary, chevron = false) },
+                    Icons.Rounded.Alarm, cs.primary) },
                 { ListRow("Exact timing", if (AlarmScheduler.canExact(ctx)) "Allowed" else "Not allowed — time triggers may be a few minutes late",
-                    Icons.Rounded.Schedule, if (AlarmScheduler.canExact(ctx)) tokens.success else tokens.warning, chevron = false) },
+                    Icons.Rounded.Schedule, if (AlarmScheduler.canExact(ctx)) tokens.success else tokens.warning) },
                 { ListRow("Battery", if (battOk) "Unrestricted" else "Optimised — your phone may delay or stop triggers", Icons.Rounded.BatteryChargingFull,
                     if (battOk) tokens.success else tokens.warning, onClick = if (battOk) null else ({ request(AppPermission.BATTERY_UNRESTRICTED) })) },
             ))
@@ -471,7 +458,7 @@ fun SecretsScreen(nav: Nav) {
             Spacer(Modifier.height(12.dp))
             if (names.isEmpty()) EmptyState(Icons.Rounded.Key, "No secrets yet", "Add an API token below to use it in a web request.")
             else GroupCard(rows = names.map { n -> @Composable {
-                ListRow("{{secret:$n}}", "Encrypted", Icons.Rounded.Key, cs.primary, chevron = false, trailing = {
+                ListRow("{{secret:$n}}", "Encrypted", Icons.Rounded.Key, cs.primary, trailing = {
                     IconButton(onClick = { Graph.secrets.delete(n); names = Graph.secrets.names() }) { Icon(Icons.Rounded.DeleteOutline, "Delete $n") }
                 })
             } })
@@ -534,7 +521,7 @@ fun VariablesScreen(nav: Nav) {
 @Composable
 fun DashboardLayoutScreen(nav: Nav) {
     val sections by Graph.prefs.dashboard.collectAsStateWithLifecycle()
-    ScreenScaffold("Arrange dashboard", onBack = { nav.back() }) { pad ->
+    ScreenScaffold("Arrange Home", onBack = { nav.back() }) { pad ->
         screenColumn(pad) {
             Hint("Reorder or hide sections of the Home screen.")
             Spacer(Modifier.height(12.dp))
@@ -547,7 +534,7 @@ fun DashboardLayoutScreen(nav: Nav) {
                     IconButton(enabled = i < sections.lastIndex, onClick = { Graph.prefs.setDashboard(sections.toMutableList().apply { add(i + 1, removeAt(i)) }) }) {
                         Icon(Icons.Rounded.KeyboardArrowDown, "Move $name down")
                     }
-                    SoftSwitch(visible, { v -> Graph.prefs.setDashboard(sections.toMutableList().apply { this[i] = name to v }) })
+                    SoftSwitch(visible, { v -> Graph.prefs.setDashboard(sections.toMutableList().apply { this[i] = name to v }) }, label = name)
                 }
             } })
         }

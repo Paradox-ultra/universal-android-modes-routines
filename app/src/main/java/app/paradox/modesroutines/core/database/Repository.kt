@@ -132,6 +132,8 @@ class Repository(private val db: AppDatabase, private val clock: () -> Long = Sy
         override suspend fun delete(runId: String) = db.activeRuns().delete(runId)
         private fun ActiveRunEntity.decode() = runCatching { AutomationJson.decodeFromString(RunState.serializer(), stateJson) }.getOrNull()
     }
+    /** Routine id to whether its current run is waiting (true) or running (false). */
+    val activeRuns: Flow<Map<Long, Boolean>> = db.activeRuns().observeAll().map { l -> l.associate { it.routineId to (it.status == RunStatus.WAITING.name) } }
     val activeRunCount: Flow<Int> = db.activeRuns().observeCount()
 
     // ---- Permission snapshots (revocation detection)

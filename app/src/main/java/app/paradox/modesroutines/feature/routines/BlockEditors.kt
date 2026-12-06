@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.rounded.DoNotDisturbAlt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.paradox.modesroutines.core.automation.*
 import app.paradox.modesroutines.core.common.*
@@ -25,18 +27,18 @@ import java.time.ZoneId
 private val triggerKinds: List<Pair<String, () -> Trigger>> = listOf(
     "Time of day" to { TimeTrigger(8, 0) },
     "Specific date & time" to { DateTimeTrigger(System.currentTimeMillis() + 3_600_000) },
-    "Repeat every N minutes" to { IntervalTrigger(60) },
+    "Every few minutes" to { IntervalTrigger(60) },
     "Battery level" to { BatteryLevelTrigger(20, true) },
-    "Charger connected / disconnected" to { PowerTrigger(true) },
+    "Charger" to { PowerTrigger(true) },
     "Battery full" to { BatteryFullTrigger },
     "Wi-Fi" to { WifiTrigger(true) },
     "Bluetooth" to { BluetoothTrigger(true) },
-    "Screen on / off" to { ScreenTrigger(true) },
-    "Device unlocked" to { UnlockTrigger },
-    "Device starts" to { BootTrigger },
+    "Screen" to { ScreenTrigger(true) },
+    "Phone unlocked" to { UnlockTrigger },
+    "Phone restarts" to { BootTrigger },
     "Wired headset" to { HeadsetTrigger(true) },
     "Notification received" to { NotificationTrigger() },
-    "Mode activated / deactivated" to { ModeChangeTrigger(0, true) },
+    "A mode turns on or off" to { ModeChangeTrigger(0, true) },
 )
 
 private fun triggerKindOf(t: Trigger) = triggerKinds.indexOfFirst { it.second()::class == t::class }.coerceAtLeast(0)
@@ -44,7 +46,7 @@ private fun triggerKindOf(t: Trigger) = triggerKinds.indexOfFirst { it.second():
 @Composable
 fun TriggerEditorDialog(initial: Trigger?, modes: List<ModeDef>, onDismiss: () -> Unit, onSave: (Trigger) -> Unit) {
     var t by remember { mutableStateOf(initial ?: TimeTrigger(8, 0)) }
-    EditorDialog(if (initial == null) "Add trigger" else "Edit trigger", onDismiss, onSave = { onSave(t) }) {
+    EditorDialog(if (initial == null) "When should it start?" else "Edit when it starts", onDismiss, onSave = { onSave(t) }) {
         DropdownField("When", triggerKinds, triggerKinds[triggerKindOf(t)], { it.first }, { t = it.second() })
         Spacer(Modifier.height(12.dp))
         when (val v = t) {
@@ -54,11 +56,7 @@ fun TriggerEditorDialog(initial: Trigger?, modes: List<ModeDef>, onDismiss: () -
             }
             is DateTimeTrigger -> {
                 val dt = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(v.epochMillis), ZoneId.systemDefault())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField("Year", dt.year, { y -> t = v.copy(epochMillis = runCatching { dt.withYear(y) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1.3f))
-                    NumberField("Month", dt.monthValue, { m -> t = v.copy(epochMillis = runCatching { dt.withMonth(m) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1f))
-                    NumberField("Day", dt.dayOfMonth, { d -> t = v.copy(epochMillis = runCatching { dt.withDayOfMonth(d) }.getOrDefault(dt).toMillis()) }, Modifier.weight(1f))
-                }
+                DateField(dt.toLocalDate()) { d -> t = v.copy(epochMillis = d.atTime(dt.toLocalTime()).toMillis()) }
                 TimeFields(dt.hour, dt.minute) { h, m -> t = v.copy(epochMillis = dt.withHour(h).withMinute(m).toMillis()) }
             }
             is IntervalTrigger -> NumberField("Minutes (min 15 recommended)", v.minutes, { t = v.copy(minutes = it.coerceAtLeast(1)) })
@@ -79,18 +77,21 @@ fun TriggerEditorDialog(initial: Trigger?, modes: List<ModeDef>, onDismiss: () -
             is ScreenTrigger -> Choice(listOf(true to "Turns on", false to "Turns off"), v.on) { t = v.copy(on = it) }
             is HeadsetTrigger -> Choice(listOf(true to "Plugged in", false to "Unplugged"), v.connected) { t = v.copy(connected = it) }
             is NotificationTrigger -> {
-                TextInput("App package (blank = any app)", v.packageName ?: "") { t = v.copy(packageName = it.ifBlank { null }) }
+                var pick by remember { mutableStateOf(false) }
+                ListRow("From app", v.packageName ?: "Any app", onClick = { pick = true },
+                    trailing = { if (v.packageName != null) TextButton(onClick = { t = v.copy(packageName = null) }) { Text("Clear") } })
+                if (pick) AppPickerDialog({ pick = false }) { app -> t = v.copy(packageName = app.packageName); pick = false }
                 TextInput("Contains keyword (optional)", v.keyword ?: "") { t = v.copy(keyword = it.ifBlank { null }) }
                 Hint("Matched on the device only. Notification text is never stored or uploaded.")
             }
             is ModeChangeTrigger -> {
                 ModePicker(modes, v.modeId) { t = v.copy(modeId = it) }
-                Choice(listOf(true to "Activated", false to "Deactivated"), v.activated) { t = v.copy(activated = it) }
+                Choice(listOf(true to "Turns on", false to "Turns off"), v.activated) { t = v.copy(activated = it) }
             }
             BatteryFullTrigger, UnlockTrigger, BootTrigger -> Hint(t.describe())
         }
         if (t.mechanism() == TriggerMechanism.LISTENER_SERVICE) {
-            Hint("Uses a small foreground listener service with a silent notification while this trigger is enabled.")
+            Hint("Keeps a silent notification showing while this is on, so Android lets the app notice it.")
         }
     }
 }
@@ -108,9 +109,9 @@ private val conditionKinds: List<Pair<String, () -> Condition>> = listOf(
     "Bluetooth device" to { BluetoothCondition(true) },
     "Headphones" to { HeadphonesCondition(true) },
     "Mobile data" to { MobileDataCondition(true) },
-    "Mode state" to { ModeCondition(0, true) },
+    "A mode is on or off" to { ModeCondition(0, true) },
     "Variable" to { VariableCondition("counter", Compare.GREATER, "0") },
-    "Nested group (AND/OR)" to { ConditionGroup(LogicOp.OR) },
+    "Group of conditions" to { ConditionGroup(LogicOp.OR) },
 )
 
 @Composable
@@ -126,7 +127,7 @@ fun ConditionEditorDialog(initial: Condition?, modes: List<ModeDef>, onDismiss: 
                 TimeFields(v.startMinute / 60, v.startMinute % 60) { h, m -> c = v.copy(startMinute = h * 60 + m) }
                 Text("Until", style = MaterialTheme.typography.labelLarge)
                 TimeFields(v.endMinute / 60, v.endMinute % 60) { h, m -> c = v.copy(endMinute = h * 60 + m) }
-                Hint("Ranges may cross midnight, e.g. 22:00 → 07:00.")
+                Hint("Can go past midnight, for example 10 PM to 7 AM.")
             }
             is DaysCondition -> DaysPicker(v.days) { c = v.copy(days = it) }
             is BatteryCondition -> {
@@ -146,14 +147,14 @@ fun ConditionEditorDialog(initial: Condition?, modes: List<ModeDef>, onDismiss: 
             is MobileDataCondition -> Choice(listOf(true to "On mobile data", false to "Not on mobile data"), v.connected) { c = v.copy(connected = it) }
             is ModeCondition -> {
                 ModePicker(modes, v.modeId) { c = v.copy(modeId = it) }
-                Choice(listOf(true to "Is active", false to "Is not active"), v.active) { c = v.copy(active = it) }
+                Choice(listOf(true to "Is on", false to "Is off"), v.active) { c = v.copy(active = it) }
             }
             is VariableCondition -> {
                 TextInput("Variable name", v.name) { c = v.copy(name = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }) }
                 Choice(Compare.entries.map { it to it.symbol }, v.op) { c = v.copy(op = it) }
                 TextInput("Value", v.value) { c = v.copy(value = it) }
             }
-            is ConditionGroup -> Hint("Adds an empty nested group. Add conditions inside it in the builder.")
+            is ConditionGroup -> Hint("Adds an empty group. Add conditions inside it afterwards.")
         }
     }
 }
@@ -196,7 +197,7 @@ fun ActionPickerDialog(onDismiss: () -> Unit, onPick: (Action) -> Unit) {
                         }
                     }
                 }
-                Text("Not possible on Android", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
+                Text("Restricted by Android", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 18.dp, bottom = 4.dp))
                 ActionRegistry.restricted.forEach { r ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(androidx.compose.material.icons.Icons.Rounded.DoNotDisturbAlt, tokens.neutral, 36.dp)
@@ -205,7 +206,7 @@ fun ActionPickerDialog(onDismiss: () -> Unit, onPick: (Action) -> Unit) {
                             Text(r.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(r.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        r.panel?.let { panel -> TextButton(onClick = { onPick(OpenSettingsAction(panel)) }) { Text("Use panel") } }
+                        r.panel?.let { panel -> TextButton(onClick = { onPick(OpenSettingsAction(panel)) }) { Text("Open settings instead") } }
                     }
                 }
             }
@@ -298,7 +299,7 @@ fun ActionEditorDialog(
                     }
                     SoftSwitch(v.saveResponse, { a = v.copy(saveResponse = it) })
                 }
-                Hint("Put tokens in Settings › Secrets and reference them as {{secret:name}}. Response is stored in {http_status} and {http_body}.")
+                Hint("Put tokens in Settings › Secrets and reference them as {{secret:name}}. The result code is kept in {http_status}.")
             }
             is RunRoutineAction -> DropdownField("Routine", routines, routines.firstOrNull { it.id == v.routineId }, { it.name }, { a = v.copy(routineId = it.id) })
             is RepeatAction -> NumberField("Times (max 100)", v.times, { a = v.copy(times = it.coerceIn(1, 100)) })
@@ -323,7 +324,7 @@ fun EditorDialog(title: String, onDismiss: () -> Unit, onSave: () -> Unit, valid
 @Composable
 fun <T> Choice(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (v, label) -> FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) }) }
+        options.forEach { (v, label) -> PillChip(v == selected, label, { onSelect(v) }) }
     }
 }
 
@@ -342,11 +343,41 @@ fun LabeledSlider(label: String, value: Int, range: IntRange, unit: String, onCh
     Slider(value.toFloat(), { onChange(it.toInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
 }
 
+/** Shows the time; tapping opens Android's time picker in the phone's 12/24-hour format. */
 @Composable
 fun TimeFields(hour: Int, minute: Int, onChange: (Int, Int) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        NumberField("Hour (0–23)", hour, { onChange(it.coerceIn(0, 23), minute) }, Modifier.weight(1f))
-        NumberField("Minute", minute, { onChange(hour, it.coerceIn(0, 59)) }, Modifier.weight(1f))
+    val ctx = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val text = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date.from(
+        LocalDateTime.now().withHour(hour).withMinute(minute).atZone(ZoneId.systemDefault()).toInstant()))
+    OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(text) }
+    if (open) {
+        val state = rememberTimePickerState(hour, minute, android.text.format.DateFormat.is24HourFormat(ctx))
+        // The dial doesn't fit short or zoomed screens; typing does.
+        val typed = LocalConfiguration.current.screenHeightDp < 600
+        AlertDialog(onDismissRequest = { open = false },
+            confirmButton = { TextButton(onClick = { onChange(state.hour, state.minute); open = false }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+            text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (typed) TimeInput(state) else TimePicker(state)
+            } })
+    }
+}
+
+@Composable
+private fun DateField(date: java.time.LocalDate, onChange: (java.time.LocalDate) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Text(date.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)))
+    }
+    if (open) {
+        // The picker works in UTC days.
+        val state = rememberDatePickerState(date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli())
+        DatePickerDialog(onDismissRequest = { open = false },
+            confirmButton = { TextButton(onClick = {
+                state.selectedDateMillis?.let { onChange(java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()) }; open = false
+            }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } }) { DatePicker(state) }
     }
 }
 
@@ -358,11 +389,11 @@ fun DaysPicker(mask: Int, onChange: (Int) -> Unit) {
             DayOfWeek.entries.forEach { d ->
                 val bit = 1 shl (d.value - 1)
                 val on = mask == 0 || mask and bit != 0
-                FilterChip(selected = on, onClick = {
+                PillChip(on, d.getDisplayName(java.time.format.TextStyle.SHORT, LocalConfiguration.current.locales[0]), {
                     val base = if (mask == 0) 0b1111111 else mask
                     val next = base xor bit
                     onChange(if (next == 0b1111111) 0 else next)
-                }, label = { Text(d.name.take(2).lowercase().replaceFirstChar { it.uppercase() }) })
+                })
             }
         }
     }
@@ -371,5 +402,5 @@ fun DaysPicker(mask: Int, onChange: (Int) -> Unit) {
 @Composable
 fun ModePicker(modes: List<ModeDef>, selected: Long, onSelect: (Long) -> Unit) {
     if (modes.isEmpty()) Hint("Create a mode first in the Modes tab.")
-    else DropdownField("Mode", modes, modes.firstOrNull { it.id == selected }, { "${it.icon} ${it.name}" }, { onSelect(it.id) })
+    else DropdownField("Mode", modes, modes.firstOrNull { it.id == selected }, { it.name }, { onSelect(it.id) })
 }

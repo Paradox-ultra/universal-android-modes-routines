@@ -81,6 +81,7 @@ interface ActiveRunDao {
     @Query("SELECT * FROM active_runs") suspend fun getAll(): List<ActiveRunEntity>
     @Query("SELECT * FROM active_runs WHERE runId = :id") suspend fun get(id: String): ActiveRunEntity?
     @Query("SELECT COUNT(*) FROM active_runs") fun observeCount(): Flow<Int>
+    @Query("SELECT * FROM active_runs") fun observeAll(): Flow<List<ActiveRunEntity>>
     @Upsert suspend fun upsert(e: ActiveRunEntity)
     @Query("DELETE FROM active_runs WHERE runId = :id") suspend fun delete(id: String)
 }
@@ -162,6 +163,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun activeRuns(): ActiveRunDao
 
     companion object {
+        const val NAME = "modes_routines.db"
+
         /** Add explicit Migration objects here for every schema change. Destructive fallback is intentionally not used. */
         /** v1 → v2: persistent routine runs. */
         val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
@@ -173,7 +176,7 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATIONS: Array<androidx.room.migration.Migration> = arrayOf(MIGRATION_1_2)
 
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "modes_routines.db")
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
                 .addMigrations(*MIGRATIONS)
                 .build()
     }

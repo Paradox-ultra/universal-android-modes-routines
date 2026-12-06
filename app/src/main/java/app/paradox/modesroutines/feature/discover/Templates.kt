@@ -9,26 +9,26 @@ object ModePresets {
     data class Preset(val name: String, val description: String, val icon: String, val color: Long, val priority: Int, val config: ModeConfig)
 
     val all = listOf(
-        Preset("Sleep", "Dim screen, silence interruptions", "bedtime", 0xFF7E8BEA, 80, ModeConfig(
+        Preset("Sleep", "Dim screen, silence interruptions", "bedtime", 0xFF4A80D9, 80, ModeConfig(
             settings = mapOf(SettingKey.BRIGHTNESS to 10, SettingKey.DND to 3, SettingKey.MEDIA_VOLUME to 15,
                 SettingKey.SCREEN_TIMEOUT to 30),
             activationTriggers = listOf(TimeTrigger(23, 0)), deactivationTriggers = listOf(TimeTrigger(7, 0)),
         )),
-        Preset("College", "Vibrate, priority DND, readable brightness", "school", 0xFF5DB2A6, 60, ModeConfig(
+        Preset("College", "Vibrate, priority DND, readable brightness", "school", 0xFF3F958A, 60, ModeConfig(
             settings = mapOf(SettingKey.RINGER_MODE to 1, SettingKey.BRIGHTNESS to 45, SettingKey.DND to 1),
         )),
-        Preset("Work", "Priority-only notifications", "work", 0xFF9C9FA8, 50, ModeConfig(
+        Preset("Work", "Priority-only notifications", "work", 0xFF7C828C, 50, ModeConfig(
             settings = mapOf(SettingKey.DND to 1, SettingKey.BRIGHTNESS to 55, SettingKey.RINGER_MODE to 1),
         )),
-        Preset("Gaming", "No interruptions, louder media", "gaming", 0xFFE38C6A, 70, ModeConfig(
+        Preset("Gaming", "No interruptions, louder media", "gaming", 0xFFB96A47, 70, ModeConfig(
             settings = mapOf(SettingKey.DND to 1, SettingKey.BRIGHTNESS to 85, SettingKey.MEDIA_VOLUME to 70, SettingKey.SCREEN_TIMEOUT to 600),
         )),
-        Preset("Driving", "Louder media, priority calls only", "car", 0xFF6AA6E6, 90, ModeConfig(
+        Preset("Driving", "Louder media, priority calls only", "car", 0xFF3E8BC2, 90, ModeConfig(
             settings = mapOf(SettingKey.DND to 1, SettingKey.MEDIA_VOLUME to 65),
             activationTriggers = listOf(BluetoothTrigger(true, "car")),
             deactivationTriggers = listOf(BluetoothTrigger(false, "car")),
         )),
-        Preset("Power saving", "Lower brightness and shorter timeout", "battery", 0xFF86BC73, 40, ModeConfig(
+        Preset("Power saving", "Lower brightness and shorter timeout", "battery", 0xFF5F9450, 40, ModeConfig(
             settings = mapOf(SettingKey.BRIGHTNESS to 25, SettingKey.AUTO_BRIGHTNESS to 0, SettingKey.SCREEN_TIMEOUT to 30),
         )),
     )

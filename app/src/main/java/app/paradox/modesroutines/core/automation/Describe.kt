@@ -42,10 +42,10 @@ fun Trigger.describe(n: NameLookup = NameLookup.Ids): String = when (this) {
 
 fun Condition.describe(n: NameLookup = NameLookup.Ids): String = when (this) {
     is ConditionGroup -> {
-        val inner = if (children.isEmpty()) "always" else children.joinToString(" ${op.name} ") {
-            if (it is ConditionGroup) "(${it.describe(n)})" else it.describe(n)
-        }
-        if (negate) "NOT ($inner)" else inner
+        val inner = if (children.isEmpty()) "always" else children.mapIndexed { i, c ->
+            if (c is ConditionGroup) "(${c.describe(n)})" else if (i == 0) c.describe(n) else c.describe(n).lowerFirst()
+        }.joinToString(" ${op.name.lowercase()} ")
+        if (negate) "not ($inner)" else inner
     }
     is BatteryCondition -> "Battery ${op.symbol} $percent%"
     is TimeRangeCondition -> "Time between ${formatMinutes(startMinute)} and ${formatMinutes(endMinute)}"
@@ -72,7 +72,7 @@ fun Action.describe(n: NameLookup = NameLookup.Ids): String = when (this) {
     is ActivateModeAction -> "Activate ${n.modeName(modeId)}"
     is DeactivateModeAction -> "Deactivate ${n.modeName(modeId)}"
     is ToggleModeAction -> "Toggle ${n.modeName(modeId)}"
-    is WaitAction -> "Wait ${if (seconds >= 60) "${seconds / 60} min ${seconds % 60} s" else "$seconds s"}"
+    is WaitAction -> "Wait ${if (seconds >= 60) "${seconds / 60} min" + (if (seconds % 60 > 0) " ${seconds % 60} s" else "") else "$seconds s"}"
     is SetVariableAction -> if (secret) "Set secret {$name}" else "Set {$name} = $value"
     is MathAction -> "{$name} ${op.symbol}= ${operand.toString().removeSuffix(".0")}"
     is HttpAction -> "HTTP ${method.name} $url"
@@ -80,6 +80,22 @@ fun Action.describe(n: NameLookup = NameLookup.Ids): String = when (this) {
     StopRoutineAction -> "Stop this routine"
     is BranchAction -> "If ${condition.describe(n)} → ${thenActions.size} / else ${elseActions.size} actions"
     is RepeatAction -> "Repeat $times× (${actions.size} actions)"
+}
+
+private fun String.lowerFirst() = if (length > 1 && this[1].isUpperCase()) this else replaceFirstChar { it.lowercase() }
+
+/** One readable sentence: "When charger connected, set brightness to 60%". */
+fun Routine.summary(n: NameLookup = NameLookup.Ids): String {
+    val whenText = if (triggers.isEmpty()) "When you run it" else triggers.joinToString(" or ") { it.describe(n).lowerFirst() }.let {
+        if (triggers.first() is TimeTrigger || triggers.first() is DateTimeTrigger || triggers.first() is IntervalTrigger) it.replaceFirstChar(Char::uppercase) else "When $it"
+    }
+    fun list(a: List<Action>) = if (a.isEmpty()) "do nothing" else a.joinToString(", ") { it.describe(n).lowerFirst() }
+    return buildString {
+        append(whenText)
+        if (condition.children.isNotEmpty()) append(", if ${condition.describe(n).lowerFirst()}")
+        append(": ${list(actions)}")
+        if (elseActions.isNotEmpty()) append(". Otherwise: ${list(elseActions)}")
+    }
 }
 
 // ---------------------------------------------------------------- Permission requirements

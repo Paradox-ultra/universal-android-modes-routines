@@ -18,12 +18,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.unit.dp
 import app.paradox.modesroutines.Graph
 import app.paradox.modesroutines.Nav
 import app.paradox.modesroutines.Route
 import app.paradox.modesroutines.core.automation.describe
+import app.paradox.modesroutines.core.automation.summary
 import app.paradox.modesroutines.core.common.AutomationJson
 import app.paradox.modesroutines.core.common.RoutineExport
 import app.paradox.modesroutines.feature.routines.Hint
@@ -60,55 +61,54 @@ fun DiscoverScreen(nav: Nav) {
             (query.isBlank() || t.export.name.contains(query, true) || t.export.description.contains(query, true))
     }
 
-    ScreenScaffold("Discover", subtitle = "Templates you can review and customise") { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = listPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val info = remember { Templates.all.associate { it.id to ImportExport.review(it.export, emptyList()) } }
+    ScreenScaffold("Discover", actions = {
+        OverflowMenu("Import", listOf(
+            "Import from a file" to { openFile.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            "Paste a routine" to { paste = true },
+        ))
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = listPadding()) {
             item {
-                SoftTextField(query, { query = it }, "Search automations", leading = Icons.Rounded.Search)
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { PillChip(showFavorites, "Saved", { showFavorites = !showFavorites }, Icons.Rounded.Favorite) }
-                    item { PillChip(category == null, "All", { category = null }) }
+                SoftTextField(query, { query = it }, "Search", leading = Icons.Rounded.Search)
+                LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { PillChip(category == null && !showFavorites, "All", { category = null; showFavorites = false }) }
+                    item { PillChip(showFavorites, "Saved", { showFavorites = !showFavorites }) }
                     items(Templates.categories) { c -> PillChip(category == c, c, { category = if (category == c) null else c }) }
                 }
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TonalButton("Import file", { openFile.launch(arrayOf("application/json", "text/plain", "*/*")) }, Modifier.weight(1f), icon = Icons.Rounded.FileOpen)
-                    TonalButton("Paste JSON", { paste = true }, Modifier.weight(1f), icon = Icons.Rounded.ContentPaste)
-                }
             }
-            if (visible.isEmpty()) item { EmptyState(Icons.Rounded.SearchOff, "Nothing matches", "Try another search or category. Community sharing needs a marketplace backend, planned for later.") }
-            items(visible, key = { it.id }) { t ->
-                SoftCard(onClick = { startReview(AutomationJson.encodeToString(RoutineExport.serializer(), t.export)) }) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        IconBadge(categoryIcon(t.category), MaterialTheme.colorScheme.primary, 46.dp)
-                        Spacer(Modifier.width(14.dp))
+            if (visible.isEmpty()) item { EmptyState(Icons.Rounded.SearchOff, "Nothing found", "Try another search or category.") }
+            else item {
+                GroupCard(rows = visible.map { t -> @Composable {
+                    val r = info.getValue(t.id)
+                    Row(Modifier.fillMaxWidth().clickable { startReview(AutomationJson.encodeToString(RoutineExport.serializer(), t.export)) }
+                        .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
+                        IconBadge(categoryIcon(t.category), MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(t.category, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(t.export.name, style = MaterialTheme.typography.titleMedium)
-                            Text(t.export.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t.export.name, style = MaterialTheme.typography.bodyLarge)
+                            Hint(t.export.description)
+                            Text(r.routine.summary(Graph.names), Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (r.permissions.isNotEmpty()) Hint("Needs " + r.permissions.joinToString { it.title })
+                            if (r.networkRequests.isNotEmpty()) StatusPill("Uses the internet", LocalTokens.current.warning)
                         }
                         IconButton(onClick = {
                             favorites = if (t.id in favorites) favorites - t.id else favorites + t.id
                             Graph.prefs.favoriteTemplates = favorites
                         }) {
-                            Icon(if (t.id in favorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                if (t.id in favorites) "Remove from saved" else "Save")
+                            Icon(if (t.id in favorites) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                (if (t.id in favorites) "Remove from saved: " else "Save: ") + t.export.name, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (t.export.triggers.ifEmpty { null })?.forEach { tr -> StatusPill(tr.describe(), MaterialTheme.colorScheme.primary) }
-                            ?: StatusPill("Run manually", LocalTokens.current.neutral)
-                        StatusPill("${t.export.actions.size} action${if (t.export.actions.size == 1) "" else "s"}", LocalTokens.current.neutral)
-                    }
-                }
+                } })
             }
         }
     }
 
     if (paste) {
         var text by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { paste = false }, title = { Text("Paste routine JSON") }, shape = MaterialTheme.shapes.extraLarge,
-            text = { SoftTextField(text, { text = it }, "Routine JSON", singleLine = false, minLines = 6) },
+        AlertDialog(onDismissRequest = { paste = false }, title = { Text("Paste a routine") }, shape = MaterialTheme.shapes.extraLarge,
+            text = { SoftTextField(text, { text = it }, "Routine text", singleLine = false, minLines = 6) },
             confirmButton = { TextButton(onClick = { paste = false; startReview(text) }) { Text("Review") } },
             dismissButton = { TextButton(onClick = { paste = false }) { Text("Cancel") } })
     }
@@ -125,27 +125,26 @@ fun DiscoverScreen(nav: Nav) {
 /** Shows everything an imported (untrusted) routine would do before anything is saved. */
 @Composable
 fun ImportReviewDialog(r: ImportReview, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Review \"${r.routine.name}\"") }, shape = MaterialTheme.shapes.extraLarge,
-        icon = { Icon(Icons.Rounded.Shield, null) },
-        text = {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(r.routine.name) }, shape = MaterialTheme.shapes.extraLarge,
+                text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Section("Triggers", if (r.triggers.isEmpty()) listOf("Manual only") else r.triggers.map { it.describe() })
-                if (r.routine.condition.children.isNotEmpty()) Section("Conditions", listOf(r.routine.condition.describe()))
-                Section("Every action", r.actions.map { it.describe() })
-                if (r.networkRequests.isNotEmpty()) Section("External network requests", r.networkRequests)
-                Section("Permissions it needs", if (r.permissions.isEmpty()) listOf("None") else r.permissions.map { it.title })
-                Section("Privileged operations", listOf("None — this build never runs Shizuku/root commands"))
-                if (r.unresolvedModes.isNotEmpty()) Section("Missing modes (fix after import)", r.unresolvedModes)
-                Section("Warnings", r.warnings)
+                Hint("It's added turned off, so nothing runs until you turn it on.")
+                Section("When", if (r.triggers.isEmpty()) listOf("You run it yourself") else r.triggers.map { it.describe() })
+                if (r.routine.condition.children.isNotEmpty()) Section("If", listOf(r.routine.condition.describe()))
+                Section("What it can do", r.actions.map { it.describe(Graph.names) })
+                if (r.networkRequests.isNotEmpty()) Section("Sends data to", r.networkRequests)
+                Section("Access it needs", if (r.permissions.isEmpty()) listOf("None") else r.permissions.map { it.title })
+                if (r.unresolvedModes.isNotEmpty()) Section("Modes you don't have (choose others after adding)", r.unresolvedModes)
+                r.warnings.filterNot { it.startsWith("Imported routines start") }.let { if (it.isNotEmpty()) Section("Before you add it", it) }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Open in builder") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Customise") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable
 private fun Section(title: String, lines: List<String>) {
-    Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
     lines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
 }
 

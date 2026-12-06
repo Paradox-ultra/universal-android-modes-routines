@@ -18,6 +18,9 @@ import app.paradox.modesroutines.core.common.Routine
 import app.paradox.modesroutines.core.database.AppDatabase
 import app.paradox.modesroutines.core.database.Repository
 import app.paradox.modesroutines.core.device.*
+import app.paradox.modesroutines.feature.setup.SetupFeature
+import app.paradox.modesroutines.feature.setup.SetupPlan
+import app.paradox.modesroutines.feature.setup.SetupStage
 import app.paradox.modesroutines.integrations.standard.AndroidActionPerformer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +31,10 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Graph.init(this)
+        // Before the database is opened: an existing one means this is an update, so no first-launch wizard.
+        if (Graph.prefs.setupStage == null) {
+            Graph.prefs.setupStage = (if (getDatabasePath(AppDatabase.NAME).exists()) SetupStage.Done else SetupStage.Welcome).key
+        }
         Notifier.createChannels(this)
         Graph.scope.launch {
             Graph.modeService.recoverAndReconcile("App start")
@@ -164,6 +171,20 @@ class AppPrefs(context: Context) {
     fun setDashboard(l: List<Pair<String, Boolean>>) {
         p.edit().putString("dashboard", l.joinToString(",") { "${it.first}:${if (it.second) 1 else 0}" }).apply(); dashboard.value = l
     }
+
+    /** Wizard position, see SetupStage. Null only before the first launch has been classified. */
+    var setupStage: String?
+        get() = p.getString("setup_stage", null)
+        set(v) { p.edit().putString("setup_stage", v).apply() }
+
+    var setupFeatures: Set<SetupFeature>
+        get() = p.getStringSet("setup_features", null)?.mapNotNull { n -> SetupFeature.entries.firstOrNull { it.name == n } }?.toSet() ?: SetupPlan.defaultFeatures
+        set(v) = p.edit().putStringSet("setup_features", v.map { it.name }.toSet()).apply()
+
+    /** Runtime permissions whose dialog was already shown once. */
+    var askedPermissions: Set<String>
+        get() = p.getStringSet("asked_permissions", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("asked_permissions", v).apply()
 
     var favoriteTemplates: Set<String>
         get() = p.getStringSet("fav_templates", emptySet())!!.toSet()
